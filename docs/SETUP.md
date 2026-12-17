@@ -1,0 +1,329 @@
+# CarHUD setup guide
+
+This guide goes from a bare Raspberry Pi to a HUD that turns on with the car: parts, software, bench tests, building the relay board, wiring, installing it in the car and the first drive.
+
+Work through it in order. Everything up to section 6 happens on a desk, so problems show up before anything is behind the dash.
+
+![Full wiring diagram](images/wiring-full.svg)
+
+**Contents**
+
+1. [What you're building](#1-what-youre-building)
+2. [Parts and tools](#2-parts-and-tools)
+3. [Install the software](#3-install-the-software)
+4. [Bench-test each part](#4-bench-test-each-part)
+5. [Build the relay board](#5-build-the-relay-board)
+6. [Wire the Pi's header pins](#6-wire-the-pis-header-pins)
+7. [Install it in the car](#7-install-it-in-the-car)
+8. [First start and checks](#8-first-start-and-checks)
+9. [Everyday use](#9-everyday-use)
+10. [Troubleshooting](#10-troubleshooting)
+
+> **Not in CarHUD yet:** the automatic shutdown service, the display temperature reading and the backlight cut-off. The wiring for them is in this guide so you can build it all at once; the software comes in a CarHUD update (`carhud update`). Until then, leave the hold wire (Pi pin 31) unconnected and run `sudo poweroff` before switching the car off.
+
+---
+
+## 1. What you're building
+
+| Part | Job |
+|---|---|
+| Raspberry Pi 3 | Runs CarHUD: the HUD graphics, OBD reading, phone link, sound |
+| Midas 5" HUD display (MDT0500D2IH-HDMI) | Lies face up on the dash; the windshield reflects it to you |
+| 3.5" SPI touch LCD (Waveshare 3.5" A type) | Plugs onto the Pi; shows the debug console |
+| LeMotech 12 V → 5 V converter | Powers the Pi and the HUD display from the car |
+| Relay board (home-built) | Turns everything on with the key, and lets the Pi shut down cleanly when you turn the key off |
+| OBD-II adapter (USB ELM327) | Reads speed, rpm, temperatures and more from the car |
+| USB sound card + ground loop isolator | Plays phone music through the car's AUX input |
+| DS18B20 temperature sensor | Watches the HUD display for overheating |
+| Your phone | Bluetooth music and calls; GPS and navigation over the Pi's Wi-Fi hotspot |
+
+How power flows: the **constant 12 V** fuse tap feeds the relay. The relay closes when the **key-on 12 V** tap is live, or when the Pi holds it closed. Its output feeds the converter, whose 5 V goes to the Pi and the HUD display. Everything else is powered by the Pi.
+
+---
+
+## 2. Parts and tools
+
+### To buy
+
+| Part | For | Where |
+|---|---|---|
+| Midas MDT0500D2IH-HDMI, 5" 800×480, 1000 nits | HUD display | DigiKey (ships from Midas UK) |
+| LeMotech 12/24 V to 5 V 5 A converter, IP68 potted | 12 V → 5 V | Amazon.ca |
+| 12 V relay, 10 A or more contacts (automotive or PCB) | Switches the converter's 12 V | Auto parts store or DigiKey |
+| 2 × 2N2222 NPN transistors | Relay driver (key and hold) | DigiKey |
+| 2 × 1N4007 diodes | Relay coil and optocoupler protection | DigiKey |
+| PC817 optocoupler | Key-on sense for the Pi | DigiKey |
+| Resistors: 1 kΩ, 2.2 kΩ, 4.7 kΩ, 2 × 10 kΩ, plus 4.7 kΩ for the sensor | Relay driver, key sense, sensor | DigiKey |
+| 1.5KE24A TVS diode | Absorbs voltage spikes at the converter input | DigiKey |
+| 1N5822 diode (only if the converter has no reverse protection) | Protects against reversed wiring | DigiKey |
+| Small perfboard (about 5 × 7 cm) + screw terminals | The relay board | DigiKey or Amazon |
+| Adafruit 642 high-temperature DS18B20 sensor | Display temperature | DigiKey |
+| Micro-USB cable with bare wires, 20 AWG ("pigtail") | Converter → Pi | Amazon |
+| Short USB-A cable (to cut) or a 2-pin header lead | Converter → display power | Any |
+| 30 cm HDMI cable, full-size both ends | Pi → display | Any |
+| 2 add-a-fuse taps (match your car's fuse type) + 5 A and 2 A fuses | Constant and key-on feeds | Auto parts store |
+| 18 AWG wire (red, orange, black), ring terminals, heat-shrink | Car wiring | Auto parts store |
+| Ground loop isolator (3.5 mm) | Stops hum on the AUX input | Amazon |
+| Low-profile 90° OBD-II extension cable (optional) | Moves the OBD plug away from your knees | Amazon |
+| HUD reflective film for the windshield | Removes the double image | Amazon |
+| Pi 3 heatsinks, spare microSD card | Heat; backup of the setup | Any |
+
+Already part of the project: Raspberry Pi 3 with power supply, 3.5" SPI touch LCD, USB ELM327 OBD-II adapter, microSD card (16 GB or more), USB sound card.
+
+### Tools
+
+Soldering iron and solder · multimeter · wire stripper and crimper · heat gun or lighter for heat-shrink · 12 V test light or the multimeter for finding fuses · plastic trim tools · fuse puller · zip ties · electrical tape · a 12 V bench supply or 12 V wall adapter for testing the relay board.
+
+---
+
+## 3. Install the software
+
+1. Flash **Raspberry Pi OS Lite (64-bit)** with Raspberry Pi Imager. In its settings, set the hostname to `carhud`, a username and password, your home Wi-Fi, and turn on SSH.
+2. Boot the Pi with a normal USB power supply and SSH in from your computer:
+   ```
+   ssh <you>@carhud.local
+   ```
+3. Install CarHUD (20–40 minutes on a Pi 3):
+   ```
+   sudo apt-get install -y git
+   sudo git clone https://github.com/StevonS/carhud.git /opt/carhud
+   sudo bash /opt/carhud/install.sh
+   sudo reboot
+   ```
+4. After the reboot, check it's running and get the addresses:
+   ```
+   carhud status
+   carhud url
+   ```
+   The control panel is at `http://carhud.local/` from any device on the same Wi-Fi.
+5. Note the car hotspot's password. It's made up randomly at install, different on every Pi:
+   ```
+   carhud wifi
+   ```
+   To choose your own, set `PHONE_AP_PASSWORD=` (8–63 characters) in `/etc/carhud.conf`.
+
+Updating later is always `carhud update`. Your settings in `/etc/carhud.conf` are kept.
+
+---
+
+## 4. Bench-test each part
+
+Test each part on its own while it's still easy to reach.
+
+### 4.1 HUD display
+
+1. Power the display from a USB power supply (its USB port), and plug it into the Pi's HDMI port.
+2. Run `carhud screens`. It should appear as `HDMI-1`, showing the HUD at 800×480.
+3. In the control panel's **Screens** card, set it to **HUD** and tick **Mirror**. The windshield flips the picture, so it must be drawn mirrored. Tick **Flip** too if it reads upside down once it's on the dash.
+
+### 4.2 3.5" debug LCD
+
+1. **Power off.** Put electrical tape over the tops of the Pi's USB and Ethernet ports, and over any bare solder points under the LCD. An earlier short there stopped the Pi from booting.
+2. Fit the LCD onto the **first 26 pins**, at the end of the header farthest from the USB ports, lined up with the Pi's edges.
+3. Power on, then:
+   ```
+   sudo carhud lcd setup waveshare35a
+   sudo reboot
+   ```
+4. It should show the debug console. If the screen stays white, try the next model: `carhud lcd list`.
+5. If taps land in the wrong place, run `carhud lcd calibrate` and tap the five crosses.
+
+### 4.3 Phone
+
+- **Bluetooth:** run `carhud pair`, then pair from the phone's Bluetooth settings within two minutes. `carhud phone --check` shows its health.
+- **Hotspot:** run `carhud wifi hotspot 10`, then join **CarHUD** from the phone with the password from step 3.5. Open `http://10.42.0.1/` for the phone page. After 10 minutes the Pi goes back to your home Wi-Fi. `carhud wifi log` shows each join attempt.
+
+### 4.4 Sound
+
+Plug in the USB sound card. In the control panel's **Sound output** card, pick it and press **Test**. Headphones in the sound card should hear the tone.
+
+### 4.5 OBD (in the car)
+
+1. Plug the adapter into the car's OBD port and the Pi's USB. Power the Pi from a USB car charger for now.
+2. Start the engine, then run `carhud obd`. It should say the adapter is OK and show the car's voltage, about 13.5–14.5 V with the engine running.
+3. If it says "UNABLE TO CONNECT" with the engine running, set `OBD_PROTOCOL=6` in `/etc/carhud.conf`, then `carhud restart`. Try 7, 8 or 9 if 6 doesn't work.
+
+---
+
+## 5. Build the relay board
+
+![Relay board schematic](images/shutdown-circuit.svg)
+
+The relay board does two jobs:
+
+- **Power switching:** the relay connects the constant 12 V to the converter. It closes when the key is on (through Q1), or when the Pi holds it (through Q2).
+- **Key sense:** the PC817 optocoupler tells the Pi when the key is turned off, without any 12 V reaching the Pi.
+
+### Build it
+
+1. Lay out the parts on perfboard as in the schematic, with screw terminals along one edge for the outside connections: **+12 V in, key-on in, GND, +12 V out, GND out, key sense, sense GND, hold**.
+2. **Relay coil:** connect coil + to +12 V in. Connect coil − to the collectors of Q1 and Q2.
+3. **D1** goes across the coil, with the **stripe toward +12 V**. It protects the transistors when the relay switches off.
+4. **Q1** (key-on):
+   - Emitter to GND.
+   - Base through **R1 4.7 kΩ** to key-on in.
+   - **R3 10 kΩ** from the base to GND.
+5. **Q2** (hold):
+   - Emitter to GND.
+   - Base through **R2 1 kΩ** to the hold terminal.
+   - **R4 10 kΩ** from the base to GND.
+6. **Relay contacts:** connect COM to +12 V in, and NO (normally open) to +12 V out.
+7. **Key sense:**
+   - Key-on in → **R5 2.2 kΩ** → PC817 pin 1 (anode).
+   - PC817 pin 2 (cathode) → GND.
+   - **D2** across pins 1–2, stripe toward pin 1.
+   - PC817 pin 4 → key sense terminal; pin 3 → sense GND terminal.
+8. **TVS diode** (1.5KE24A): across the converter's input, stripe toward +.
+
+2N2222 pins: with the flat face toward you and the legs down, they're usually **E-B-C** from left to right. Check the datasheet for your exact part: some versions (PN2222) are reversed.
+
+### Test it on the bench
+
+Use a 12 V bench supply or 12 V adapter, with nothing else connected yet.
+
+1. 12 V to **+12 V in** and **GND**. The relay stays off, and +12 V out reads 0 V.
+2. Also connect 12 V to **key-on in**. The relay clicks on, and +12 V out reads 12 V.
+3. Remove key-on. The relay clicks off.
+4. Connect 3.3 V (or a 1.5 V battery) between **hold** and GND. The relay clicks on, and off again when removed.
+5. With key-on connected, measure between **key sense** and **sense GND** in diode mode or resistance. The PC817's output should conduct. With key-on removed, it shouldn't.
+
+---
+
+## 6. Wire the Pi's header pins
+
+![Pi header pin map](images/pi-header.svg)
+
+The 3.5" LCD covers pins 1–26, so CarHUD's wiring uses pins 27–40. There's little room under the LCD board: solder thin wires (26–28 AWG) to the **underside** of the Pi's header pins, or use low-profile right-angle connectors.
+
+| Pi pin | Connects to | What for |
+|---|---|---|
+| 29 (GPIO 5) | Relay board **key sense** | Key on/off. CarHUD turns on the Pi's pull-up. |
+| 30 (GND) | Relay board **sense GND** | |
+| 31 (GPIO 6) | Relay board **hold** | Keeps the relay on while the Pi runs. **Leave unconnected until CarHUD's shutdown service is out.** |
+| 33 (GPIO 13) | Display header **pin 12** (backlight enable) | Turns the backlight off if the display overheats |
+| 37 (GPIO 26) | DS18B20 **white** | Temperature |
+| 39 (GND) | DS18B20 **black** | |
+| HDMI port | Display HDMI | Picture |
+| micro-USB | Converter 5 V out (pigtail) | Power |
+
+### The temperature sensor
+
+1. **Measure first:** power the display alone and find its 3.3 V pin with the multimeter: header pin 1 or 17. Its datasheet disagrees on which of its two headers has it.
+2. Sensor **red** → the display's 3.3 V pin. (The Pi's own 3.3 V pins are under the LCD.)
+3. Sensor **white** → Pi pin 37. Sensor **black** → Pi pin 39.
+4. Solder the **4.7 kΩ resistor between red and white**, at the sensor end, and cover it with heat-shrink.
+5. Tape the sensor's metal tip to the middle of the display's back with foil tape or thermal tape.
+
+### Power leads
+
+- **Pi:** cut the micro-USB pigtail to the length you need (short is better). Red to converter OUT +, black to OUT −.
+- **Display:** power it through its USB port (CON3) from the same converter output: a USB cable with its far end cut, red to OUT +, black to OUT −. Or use its header pins 2 (5 V) and 6 (GND).
+- **Don't stack the display onto the Pi's header,** even though it has Pi-style pins.
+
+---
+
+## 7. Install it in the car
+
+> Work with the car off and the key out. Keep wires away from the pedals, steering column and anything marked SRS or AIRBAG. Don't tap airbag, ABS, engine computer or fuel pump fuses.
+
+### 7.1 Find two fuses
+
+You need one fuse slot that's **always live** and one that's **live only with the key on**.
+
+1. Open the fuse box (often at the end of the dash or under the steering column) and find its diagram.
+2. Good choices:
+   - **Constant:** interior lights, power locks or the horn.
+   - **Key-on:** the radio, the accessory/cigarette socket, or the mirrors.
+3. Check each with the test light (clip to a bare metal bolt): pull the fuse, probe both metal contacts in the empty slot.
+   - Constant: one side lights with the key **out**.
+   - Key-on: one side lights only with the key **on**.
+4. Note which side of each slot is the live side.
+
+### 7.2 Fit the add-a-fuse taps
+
+1. Put the car's **original fuse** in the tap's lower slot and the new fuse in the upper slot: **5 A** for constant, **2 A** for key-on.
+2. Plug the tap in so its **input leg goes into the live side** of the slot (check the tap's instructions for which leg). That way each fuse protects its own circuit.
+3. Crimp 18 AWG wire to each tap's pigtail: **red** for constant, **orange** for key-on.
+
+### 7.3 Ground
+
+Pick a bolt that goes into bare body metal near the fuse box or behind the dash. Sand off any paint under it, crimp a ring terminal onto black 18 AWG wire, and bolt it down firmly. All grounds (relay board, converter) come back here.
+
+### 7.4 Mount the electronics
+
+- **Relay board and converter:** behind the dash or glovebox, on double-sided foam tape or with zip ties, away from heater ducts.
+- **Pi:** somewhere it can breathe, with its heatsinks. The debug LCD should be visible or easy to reach.
+- Wire everything as in the full diagram at the top of this guide: fuse taps → relay board → converter → Pi and display.
+
+### 7.5 HUD display
+
+![HUD mounting](images/hud-mounting.svg)
+
+1. Put the **HUD film** on the inside of the windshield where the display will reflect, following its instructions (wet application, squeegee out the bubbles).
+2. Place the display **face up** on the dash under the film, in front of the steering wheel, a little toward the middle.
+3. Build or print a **hood** around it, so the sun can't hit the screen and only the glass sees it. Light-coloured or reflective outside, vented, with an air gap under the display. It's rated to run up to 70 °C, and a dark dash in summer sun gets close to that.
+4. Sit in your normal driving position and adjust the angle until the picture sits just above the hood line. Check **Mirror** and **Flip** in the Screens card until it reads correctly.
+5. Run the HDMI cable and power lead under the dash trim to the Pi.
+
+### 7.6 OBD and sound
+
+- **OBD:** plug the adapter in. If it hits your knee, use a low-profile 90° extension to mount the socket up out of the way.
+- **Sound:** USB sound card → ground loop isolator → car AUX input.
+
+---
+
+## 8. First start and checks
+
+1. **Before turning the key, measure** the converter's input: 0 V with the key off. Then turn the key: 12–14 V, and the relay clicks.
+2. The Pi boots in about 30–40 seconds. The debug LCD shows the address and status.
+3. Check the power supply is strong enough. `0x0` means fine; anything else means under-voltage, so shorten or thicken the micro-USB lead:
+   ```
+   vcgencmd get_throttled
+   ```
+4. With the engine running, run `carhud obd`. It should show live data.
+5. **Teach it your gears.** With a passenger running the command, drive through each gear, holding each one steady for 5–10 s above 15 km/h, then press Enter:
+   ```
+   carhud gears learn
+   ```
+6. **Pedal:** parked, press the accelerator to the floor once. The HUD's pedal reading then runs from 0 to 100%.
+7. **Turning off (for now):** before switching the car off, run `sudo poweroff`, or wait for the CarHUD update with the automatic shutdown.
+
+---
+
+## 9. Everyday use
+
+- **Key on:** everything powers up; the HUD shows within about 40 seconds.
+- **Key off** (once the shutdown service is out): the debug LCD counts down 10 seconds, the Pi shuts down, then the relay switches everything off. Turning the key back on during the countdown cancels it.
+- **Phone:** Bluetooth reconnects by itself. For GPS and navigation, join the CarHUD hotspot. It starts by itself if no known Wi-Fi is found within a minute of starting.
+- **Updates:** at home on your Wi-Fi, run `carhud update`.
+
+---
+
+## 10. Troubleshooting
+
+| Problem | Likely cause | Fix |
+|---|---|---|
+| Pi won't boot with the 3.5" LCD on: steady red light, a few green blinks | The LCD's underside is shorting on the USB/Ethernet ports | Tape over them; refit with the power off |
+| Under-voltage warnings, random reboots | Thin or long 5 V lead | Shorter, thicker micro-USB lead; check `vcgencmd get_throttled` |
+| Relay doesn't click with the key on | Wrong fuse slot, or transistor pins reversed | Recheck the key-on fuse with the test light; check Q1's E-B-C order |
+| Relay buzzes or chatters | Low voltage at the coil while cranking | Normal during cranking; if constant, check the ground |
+| HUD display blank | No power to its USB port, or HDMI not detected | Check 5 V at the display; run `carhud screens` |
+| HUD reads backwards | Mirror not set | Screens card: tick Mirror (and Flip if upside down) |
+| Double image on the windshield | No HUD film | Fit the film where the display reflects |
+| `obd: … UNABLE TO CONNECT` | Car off, or the adapter can't find the protocol | Engine on; set `OBD_PROTOCOL=6`, then `carhud restart` |
+| Phone can't join the hotspot | Old saved network on the phone | Forget the CarHUD network on the phone, join again; check `carhud wifi log` |
+| Hum on the car speakers | Ground loop | Ground loop isolator between the sound card and AUX |
+| Wrong gear on the HUD | Ratios not learned yet | `carhud gears learn` |
+| Display goes dark in summer | Overheating | Better hood and vents; take it off the dash when parked in the sun |
+
+More commands: see the [README](../README.md#command-line-carhud) or run `carhud help`.
+
+---
+
+### About the diagrams
+
+The images in `docs/images/` are generated by `docs/images/src/make_diagrams.py`. Change the script and run it again to update them:
+
+```
+python3 docs/images/src/make_diagrams.py
+```

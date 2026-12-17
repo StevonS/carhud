@@ -19,6 +19,10 @@ Updating is one command, `carhud update`, which pulls this repo and redoes only 
             └───────────────────────────────────────┘
 ```
 
+**Putting it in a car?** The [full setup guide](docs/SETUP.md) covers parts, the wiring diagram, the relay board for automatic on/off, and installing it behind the dash.
+
+[![Wiring diagram](docs/images/wiring-full.svg)](docs/SETUP.md)
+
 ---
 
 ## Install

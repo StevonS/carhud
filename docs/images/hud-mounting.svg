@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 600" width="1000" height="600" font-family="Helvetica, Arial, sans-serif" role="img" aria-label="How the HUD display sits on the dash">
+<title>How the HUD display sits on the dash</title>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="40" y="40" font-size="22" font-weight="700" fill="#1b1b1b" text-anchor="start">Mounting the HUD display (side view)</text>
+<text x="40" y="64" font-size="13" font-weight="400" fill="#5c5c5c" text-anchor="start">The display lies face up under the windshield; the glass reflects it toward the driver.</text>
+<path d="M110 400H760L800 470V560H110Z" fill="#d9d6cf" stroke="#9c978c" stroke-width="1.5"/>
+<text x="140" y="440" font-size="14" font-weight="700" fill="#6b665c" text-anchor="start">Dashboard</text>
+<path d="M770 400L520 110" stroke="#5aa9d6" stroke-width="9" stroke-linecap="round" opacity="0.85"/>
+<path d="M700 319L604 207" stroke="#f4a261" stroke-width="4" stroke-linecap="round"/>
+<path d="M520 400V350H600" fill="none" stroke="#555" stroke-width="5" stroke-linejoin="round"/>
+<rect x="560" y="386" width="120" height="14" rx="2" fill="#1d2b44"/>
+<rect x="566" y="383" width="108" height="4" fill="#7fd1ff"/>
+<path d="M545 404V422M560 404V422M575 404V422" stroke="#777" stroke-width="2"/>
+<path d="M620 383L650 262" stroke="#f2c94c" stroke-width="3" stroke-dasharray="7 5"/>
+<path d="M650 262L215 205" stroke="#f2c94c" stroke-width="3"/>
+<path d="M650 262L930 299" stroke="#f2c94c" stroke-width="2" stroke-dasharray="3 6" opacity="0.8"/>
+<path d="M228 207l-14 -2l11 -9z" fill="#f2c94c"/>
+<circle cx="180" cy="205" r="26" fill="#fff" stroke="#555" stroke-width="2"/><circle cx="196" cy="203" r="4" fill="#555"/>
+<text x="180" y="255" font-size="14" font-weight="700" fill="#1b1b1b" text-anchor="middle">Driver</text>
+<rect x="905" y="280" width="54" height="34" rx="4" fill="#fff6d8" stroke="#f2c94c" stroke-dasharray="4 3"/>
+<text x="932" y="302" font-size="15" font-weight="700" fill="#b8860b" text-anchor="middle">88</text>
+<path d="M480 150L588 192" stroke="#aaa" stroke-dasharray="3 3"/>
+<circle cx="588" cy="192" r="3" fill="#888"/>
+<text x="400" y="140" font-size="13" font-weight="700" fill="#1b1b1b" text-anchor="middle">Windshield + HUD film</text>
+<text x="400" y="156" font-size="11.5" font-weight="400" fill="#5c5c5c" text-anchor="middle">the film stops the double image</text>
+<path d="M925 328L932 316" stroke="#aaa" stroke-dasharray="3 3"/>
+<circle cx="932" cy="316" r="3" fill="#888"/>
+<text x="890" y="345" font-size="13" font-weight="700" fill="#1b1b1b" text-anchor="middle">Picture appears out here</text>
+<text x="890" y="361" font-size="11.5" font-weight="400" fill="#5c5c5c" text-anchor="middle">floating past the hood</text>
+<path d="M440 340L522 352" stroke="#aaa" stroke-dasharray="3 3"/>
+<circle cx="522" cy="352" r="3" fill="#888"/>
+<text x="330" y="330" font-size="13" font-weight="700" fill="#1b1b1b" text-anchor="middle">Hood / sun shade</text>
+<text x="330" y="346" font-size="11.5" font-weight="400" fill="#5c5c5c" text-anchor="middle">blocks sun; only the glass sees it</text>
+<path d="M680 504L625 402" stroke="#aaa" stroke-dasharray="3 3"/>
+<circle cx="625" cy="402" r="3" fill="#888"/>
+<text x="690" y="520" font-size="13" font-weight="700" fill="#1b1b1b" text-anchor="middle">Display face up</text>
+<text x="690" y="536" font-size="11.5" font-weight="400" fill="#5c5c5c" text-anchor="middle">CarHUD mirrors the picture</text>
+<path d="M420 512L558 420" stroke="#aaa" stroke-dasharray="3 3"/>
+<circle cx="558" cy="420" r="3" fill="#888"/>
+<text x="330" y="525" font-size="13" font-weight="700" fill="#1b1b1b" text-anchor="middle">Vents, air gap behind</text>
+<text x="330" y="541" font-size="11.5" font-weight="400" fill="#5c5c5c" text-anchor="middle">the display is rated to 70 °C</text>
+</svg>
