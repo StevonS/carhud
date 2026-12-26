@@ -1,0 +1,49 @@
+package ca.rallyhud.remote;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.View;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import java.io.IOException;
+
+/** On the phone: is the HUD reachable, the same page buttons, and how to get it onto the car's screen. */
+public class MainActivity extends Activity {
+    private TextView status;
+    private final Button[] pages = new Button[HudClient.PAGES.length];
+
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        final int pad = (int) (18 * getResources().getDisplayMetrics().density);
+        LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL); col.setPadding(pad, pad * 3, pad, pad * 3);
+        text(col, "RallyHUD", 30, Color.WHITE);
+        status = text(col, "Looking for the HUD...", 17, 0xFFFFD21F);
+        for (int i = 0; i < pages.length; i++) {
+            final String id = HudClient.PAGES[i];
+            pages[i] = button(col, HudClient.NAMES[i], new View.OnClickListener() { @Override public void onClick(View v) { go(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.setPage(o, id); } }); } });
+        }
+        button(col, "Open the phone page (location, voice, routes)", new View.OnClickListener() { @Override public void onClick(View v) {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://10.42.0.1:8443/phone/"))); } catch (ActivityNotFoundException e) { status.setText("No browser on this phone."); }
+        } });
+        text(col, "Put it on the car's screen", 20, Color.WHITE);
+        text(col, "1. Phone Settings: search for Android Auto and open it.\n2. At the bottom, tap Version, then keep tapping the version line until it offers developer settings. Accept.\n3. Tap the three dots at the top, then Developer settings, and turn on Unknown sources.\n4. In Customize launcher, make sure RallyHUD is ticked.\n5. Unplug the phone from the car and plug it back in. RallyHUD is among the car's apps.", 16, 0xFFC5CDD4);
+        ScrollView s = new ScrollView(this); s.setBackgroundColor(0xFF14202B); s.addView(col); setContentView(s);
+    }
+    @Override protected void onResume() { super.onResume(); go(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.refresh(o); } }); }
+
+    private void go(Hud.Job job) {
+        final Hud hud = Hud.get(this);
+        hud.run(job, new Hud.Done() { @Override public void done(boolean ok) {
+            status.setText(ok ? "Connected. Showing " + HudClient.nameOf(hud.client.page) + "." : "Can't reach the HUD. Join the CarHUD Wi-Fi, then come back here.");
+            for (int i = 0; i < pages.length; i++) pages[i].setText((ok && HudClient.PAGES[i].equals(hud.client.page) ? "● " : "") + HudClient.NAMES[i]);
+        } });
+    }
+    private TextView text(LinearLayout col, String s, int size, int color) { TextView t = new TextView(this); t.setText(s); t.setTextSize(size); t.setTextColor(color); t.setPadding(0, 24, 0, 24); col.addView(t); return t; }
+    private Button button(LinearLayout col, String s, View.OnClickListener l) { Button b = new Button(this); b.setText(s); b.setAllCaps(false); b.setTextSize(18); b.setMinHeight((int) (56 * getResources().getDisplayMetrics().density)); b.setOnClickListener(l); col.addView(b); return b; }
+}

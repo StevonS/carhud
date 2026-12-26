@@ -311,6 +311,19 @@ Wireless Android Auto uses the phone's Wi-Fi for the car's screen, so the phone 
 
 Depending on the phone, a call may lower or pause your music.
 
+### Changing pages on the car's screen (Android)
+
+**RallyHUD** for Android puts the six pages, voice on/off and timer reset on the car's touchscreen through Android Auto. Android Auto treats it as a music app, because those are the ones it lets you install yourself; it plays nothing.
+
+1. On the phone, open `http://carhud.local:8078/phone/rallyhud-remote.apk` (in the car: `http://10.42.0.1/phone/rallyhud-remote.apk`), allow the browser to install apps, and install it.
+2. Open RallyHUD once while on the CarHUD Wi-Fi. It should say *Connected*.
+3. In the phone's Settings, open **Android Auto**, scroll to **Version** and keep tapping it until it offers developer settings. Accept.
+4. Three dots at the top → **Developer settings** → turn on **Unknown sources**.
+5. In **Customize launcher**, tick RallyHUD. Unplug the phone from the car and plug it back in.
+6. On the car's screen, open RallyHUD from the apps.
+
+It needs the CarHUD Wi-Fi, so Android Auto has to run over the cable (above). To update it, install the new file over the old one; if Android refuses, uninstall the old one first (it keeps no data). Its code and build script are in `android/`.
+
 ---
 
 ## 10. Troubleshooting

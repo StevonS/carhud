@@ -6,6 +6,7 @@ A rally-themed head-up display for a car, on a Raspberry Pi. It's a separate ver
 - **Co-driver**: pace notes worked out from the shape of the road ("three left, into two right, 200"), shown and spoken in one of four natural voices, with or without a route set
 - **Phone app**: changes pages, picks the voice, plans routes, saves them, loads GPX files, shares GPS
 - **Desk screen, OBD-II, Bluetooth music, control panel**: as in CarHUD
+- **Android Auto remote**: change pages on the car's own touchscreen ([setup](docs/SETUP.md#changing-pages-on-the-cars-screen-android))
 - **Atlas**: a desk tile that hands your own copy of Atlas the OBD adapter
 
 Pace notes describe the bend on the map and nothing else. The map doesn't know about ice, gravel, crests, traffic, speed limits or what's round the corner. "Flat" means no bend is close, not that it's safe to go flat out.
@@ -281,6 +282,7 @@ All in `/etc/carhud.conf`, with comments. Restart after changes: `sudo systemctl
 | `server/obd/` | ELM327 driver, PID table, gear/boost/AFR maths |
 | `server/screens.js`, `server/lcd.js` | what each display shows; the SPI LCD and its touch mapping |
 | `server/phone/` | Bluetooth helper (Python + BlueZ D-Bus), GPS, route following |
+| `android/` | the Android Auto remote: `android/build.sh` makes `web/phone/rallyhud-remote.apk` |
 | `web/phone/` | the phone app and its setup page |
 | `web/` | control panel (`index.html`), HUD screen (`hud.html`), shared JS |
 | `desk/` | the desk and its built-in apps |

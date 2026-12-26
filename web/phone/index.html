@@ -62,6 +62,7 @@
   <h2>HUD page</h2>
   <div class="pages" id="pages"></div>
   <div class="row2" style="margin-top:8px"><button id="prev">◀ Previous</button><button id="next">Next ▶</button></div>
+  <a id="apk" class="hidden" href="/phone/rallyhud-remote.apk" style="display:block;margin-top:10px;color:var(--accent)">Get the Android app, for page buttons on the car's screen</a>
 </section>
 
 <section class="card">
@@ -179,6 +180,7 @@
   try { if (localStorage.getItem('carhud.share') === '1' && window.isSecureContext) startShare(); } catch (e) { /* private */ }
 
   /* ---------- HUD page and co-driver ---------- */
+  if (/Android/.test(navigator.userAgent)) $('#apk').classList.remove('hidden');
   const setting = (key, value) => api('/api/setting', { key, value });
   $('#next').onclick = () => api('/api/rally/page', { by: 1 });
   $('#prev').onclick = () => api('/api/rally/page', { by: -1 });

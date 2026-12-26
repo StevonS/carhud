@@ -1,5 +1,8 @@
 # Changelog
 
+## RallyHUD 1.2.0
+- RallyHUD for Android: pages, voice and timer on the car's touchscreen through Android Auto.
+
 ## RallyHUD 1.1.0
 - The phone can play the co-driver's calls, so they reach the car's speakers through Android Auto. The Pi takes over if the phone goes.
 

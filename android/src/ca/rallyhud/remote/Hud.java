@@ -1,0 +1,49 @@
+package ca.rallyhud.remote;
+
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
+import android.os.Handler;
+import android.os.Looper;
+import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** The one connection to the Pi, shared by the car screen and the phone screen. */
+final class Hud implements HudClient.Opener {
+    interface Job { void run(HudClient c, HudClient.Opener o) throws IOException; }
+    interface Done { void done(boolean ok); }
+
+    private static Hud one;
+    static synchronized Hud get(Context c) { if (one == null) one = new Hud(c.getApplicationContext()); return one; }
+
+    final HudClient client = new HudClient("10.42.0.1:8078", "carhud.local:8078");
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private volatile Network wifi;
+
+    private Hud(Context c) {
+        // the car's hotspot has no internet, so Android would send our requests out over mobile data: ask for the Wi-Fi itself
+        ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+        cm.requestNetwork(new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), new ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(Network n) { wifi = n; }
+            @Override public void onLost(Network n) { if (n.equals(wifi)) wifi = null; }
+        });
+    }
+    @Override public HttpURLConnection open(URL u) throws IOException {
+        Network n = wifi;
+        return (HttpURLConnection) (n != null ? n.openConnection(u) : u.openConnection());
+    }
+    void run(final Job job, final Done done) {
+        worker.execute(new Runnable() { @Override public void run() {
+            boolean ok = false;
+            try { job.run(client, Hud.this); ok = true; } catch (IOException e) { /* not reachable: done(false) says so */ } catch (RuntimeException e) { /* same */ }
+            final boolean r = ok;
+            ui.post(new Runnable() { @Override public void run() { done.done(r); } });
+        } });
+    }
+}
