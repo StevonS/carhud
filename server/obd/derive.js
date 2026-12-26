@@ -143,6 +143,7 @@ class Derive {
         if (num(v.rpm) && num(v.speed)) out.gear = this._gear(v.rpm, v.speed, now);
         if (num(v.coolant)) out.coolant = v.coolant;
         if (num(v.oil)) out.oil = v.oil;
+        if (num(v.iat)) out.iat = v.iat;
         const map = num(v.map2) ? v.map2 : v.map;
         if (num(map)) out.boost = Math.max(0, Math.round((map - (num(v.baro) ? v.baro : 101.3)) / 100 * 100) / 100);
         if (num(v.torquePct) && num(v.torqueRef)) out.torque = Math.round(v.torquePct / 100 * v.torqueRef);

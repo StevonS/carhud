@@ -26,7 +26,7 @@
   function urlFor(a) {
     if (!a) return null;
     switch (a.screen) {
-      case 'hud': return '/hud?mirror=' + (a.mirror ? 1 : 0) + '&flip=' + (a.flip ? 1 : 0) + '&bmw=' + (a.bmw ? 1 : 0);
+      case 'hud': return '/hud?mirror=' + (a.mirror ? 1 : 0) + '&flip=' + (a.flip ? 1 : 0);
       case 'desk': return '/desk/';
       case 'console': return '/?panel=1';
       case 'debug': return '/debug';

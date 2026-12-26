@@ -155,10 +155,11 @@ class Phone extends EventEmitter {
     setRoute(r) {
         this.nav.set(r); this.arrivedSaid = false;
         if (this.gps) this.nav.update(this.gps);
+        this.emit('route');
         this.log('info', 'navigation: to ' + ((r.dest && r.dest.name) || 'destination') + ', ' + (this.nav.total / 1000).toFixed(1) + ' km');
         this.changed();
     }
-    clearRoute() { this.nav.simulate(0); this.nav.clear(); this.log('info', 'navigation: ended'); this.changed(); }
+    clearRoute() { this.nav.simulate(0); this.nav.clear(); this.emit('route'); this.log('info', 'navigation: ended'); this.changed(); }
     simulate(kmh) { const ok = this.nav.simulate(Number(kmh) || 0, (f) => this.fix(f)); this.changed(); return ok; }
 
     state() {

@@ -33,7 +33,7 @@
         if (!o.virtual) st.rotations.forEach((r) => { const op = h('option', { value: r }, r === 'normal' ? 'not turned' : 'turned ' + r); if (r === a.rotate) op.selected = true; rot.append(op); });
         const opts = h('div', { class: 'row', style: 'margin-top:6px;font-size:13px' });
         if (a.screen === 'hud') {
-          [['mirror', 'Mirror'], ['flip', 'Flip'], ['bmw', 'BMW speed zone']].forEach(([k, t]) => {
+          [['mirror', 'Mirror'], ['flip', 'Flip']].forEach(([k, t]) => {
             const cb = h('input', { type: 'checkbox' }); cb.checked = !!a[k];
             cb.onchange = () => set(o.name, { [k]: cb.checked });
             opts.append(h('label', { style: 'display:inline-flex;gap:5px;align-items:center;color:var(--dim)' }, cb, t));

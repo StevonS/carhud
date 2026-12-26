@@ -16,8 +16,10 @@ const DEFAULTS = {
     ALLOW_LAN: '1',            // 1: the control panel and displays are reachable from other devices on the network
     ALLOW_LAN_SYSTEM: '0',     // 1: update / restart / reboot allowed from other devices too
     HUD_SOURCE: 'auto',        // what drives the HUD at start: auto | demo | manual | obd   (auto = obd when an adapter is plugged in)
-    EVA_DIR: '/opt/evahud',
-    EVA_WATCH: '0',            // 1: rebuild and restart the HUD app when its files change (for editing the HUD itself)
+    ATLAS_DIR: path.join(HOME, 'Atlas'),   // where you unpacked Atlas (motorsportsresearch.org), for the desk's Atlas tile
+    ATLAS_CMD: '',             // or its exact start command
+    ATLAS_LOW_MEMORY: '0',     // 1: let Atlas start on a Pi with less than 2 GB (not advised)
+    PHONE_ROADS_URL: 'https://overpass-api.de/api/interpreter',   // where the phone downloads the roads around you
     DATA_DIR: path.join(HOME, '.carhud'),
     USER_APPS_DIR: path.join(HOME, 'carhud-apps'),
     MEDIA_DIR: path.join(HOME, 'Music'),

@@ -44,7 +44,7 @@
       const rows = [
         ['Address', i.ips.map((x) => x.ip).join(', ') || 'no network'], ['Control panel', i.ips.map((x) => 'http://' + x.ip + ':' + i.port).join('  ') || '--'],
         ['Wi-Fi', !i.wifi ? '--' : i.wifi.hotspot ? 'hotspot on (phones join "' + (cfg.apSsid || 'CarHUD') + '", password ' + (cfg.apPassword || 'in /etc/carhud.conf') + ')' : (i.wifi.connection || 'not connected')],
-        ['Hostname', i.hostname], ['CarHUD', i.version + ' (' + i.commit + ')'], ['HUD project', i.evaCommit], ['Node', i.node],
+        ['Hostname', i.hostname], ['CarHUD', i.version + ' (' + i.commit + ')'], ['Node', i.node],
         ['CPU temp', i.temp === null ? '--' : i.temp.toFixed(1) + ' °C'], ['Power', power || '--'], ['Load', i.load.map((x) => x.toFixed(2)).join('  ')],
         ['Memory', Math.round((i.memTotal - i.memFree) / 1048576) + ' / ' + Math.round(i.memTotal / 1048576) + ' MB'], ['Uptime', dur(i.uptime)], ['Config', i.config],
       ];

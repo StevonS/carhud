@@ -1,5 +1,12 @@
 # Changelog
 
+## RallyHUD 1.0.0
+- Split off from CarHUD 2.6.0. The rally HUD replaces the EVA app: Map, Co-driver, Engine, Timer, G-force and Night pages, speed on all.
+- Pace notes from the road's shape, with a route or without one, spoken in four recorded voices.
+- Phone app: HUD pages, voice, saved routes, GPX files, downloads the roads around you.
+- Desk: an Atlas tile that hands over the OBD adapter.
+- Lighter: no image stream, no font baking, no second app to build.
+
 ## 2.6.0
 - Gears: `carhud gears learn` learns your car's gears by driving through them (each held steady for a few
   seconds), so tyre wear and speedometer error don't matter. Saved in ~/.carhud/gears.json and used

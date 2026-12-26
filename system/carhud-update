@@ -3,7 +3,7 @@
 #   carhud update            update to the newest version of the branch this Pi follows
 #   carhud update --check    only say whether there is an update
 #   carhud update --force    re-apply even when already up to date
-# Only what changed is redone: system packages and the HUD fonts are skipped when nothing about them changed.
+# Only what changed is redone: system packages are skipped when nothing about them changed.
 set -euo pipefail
 DIR=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 cd "$DIR"

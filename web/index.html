@@ -40,7 +40,7 @@
 </head>
 <body>
 <header>
-  <h1><b>CAR</b>HUD</h1>
+  <h1><b>RALLY</b>HUD</h1>
   <span id="pApp" class="pill">app</span>
   <span id="pSrc" class="pill accent">source</span>
   <span id="pObd" class="pill">obd</span>
@@ -49,7 +49,6 @@
   <span class="muted" id="ver"></span>
   <button id="bReload" title="Reload every HUD and desk screen">Reload screens</button>
   <button id="bRestart" title="Restart the HUD app">Restart app</button>
-  <button id="bRebuild" title="Rebuild the HUD app from its source, then restart it">Rebuild</button>
 </header>
 <main>
   <div class="col">
@@ -57,10 +56,7 @@
       <h2>Live view <span class="grow"></span><span id="stat" class="mono muted" style="text-transform:none;letter-spacing:0"></span></h2>
       <div class="stage" id="stage"><canvas id="c" width="800" height="480"></canvas><span class="age" id="age"></span></div>
       <div class="toolbar">
-        <select id="target"><option value="hud">HUD 800×480</option><option value="panel">Dash 1920×720</option><option value="map">Map 1088×480</option></select>
-        <label><input type="checkbox" id="oOutlines"> layer outlines</label>
         <label><input type="checkbox" id="oBackdrop"> road backdrop</label>
-        <label><input type="checkbox" id="oBmw"> BMW speed zone</label>
         <label><input type="checkbox" id="oMirror"> mirrored</label>
         <label><input type="checkbox" id="oNative"> 1:1</label>
         <select id="fps" title="Limit this preview's frame rate (saves Wi-Fi)"><option value="0">full rate</option><option value="30">30 fps</option><option value="15">15 fps</option><option value="5">5 fps</option></select>
@@ -89,19 +85,18 @@
         <span class="grow"></span><button id="bHold" title="Freeze exactly what the HUD shows now, in Manual">Hold</button>
       </div>
       <div class="note" id="srcNote"></div>
-      <div class="status" id="appStatus" style="margin-top:8px">waiting for the app</div>
     </section>
     <section class="card">
-      <h2>Drive mode</h2>
-      <div class="seg" id="driveSeg"></div>
-      <div class="note">The car's drive mode buttons. Each mode has its own HUD design (settings below).</div>
+      <h2>Page</h2>
+      <div class="seg" id="pageSeg"></div>
+      <div class="seg" style="margin-top:8px"><button id="bSay">Hear the voice</button><button id="bTimer">Reset timer</button><button id="bHot">Demo: arrive too fast</button><button id="bHeat">Demo: overheat</button></div>
     </section>
     <section class="card">
       <h2>Signals <span class="grow"></span><button id="bReset" style="text-transform:none">Reset</button></h2>
       <div class="seg gears" id="gears"></div>
       <div id="sigs" style="margin-top:8px"></div>
       <div class="seg presets" id="presets" style="margin-top:8px"></div>
-      <div class="note">Moving any control switches to Manual, where the HUD holds exactly these values. Gear P/N shows the parked screens; a gear shows the driving ones.</div>
+      <div class="note">Moving any control switches to Manual, where the HUD holds exactly these values. </div>
     </section>
     <section class="card">
       <h2>HUD settings</h2>
@@ -143,6 +138,8 @@
 </main>
 <script src="/js/carhud.js"></script>
 <script src="/js/navicon.js"></script>
+<script src="/js/pacenotes.js"></script>
+<script src="/js/rally.js"></script>
 <script src="/js/hudview.js"></script>
 <script src="/js/pairing.js"></script>
 <script src="/js/panels.js"></script>

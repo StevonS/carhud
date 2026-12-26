@@ -22,7 +22,10 @@ const HELP = `carhud: control the car HUD
   carhud set k=v [k=v ...]      manual values, e.g. carhud set rpm=6500 speed=110 gear=3
                                 (rpm speed gear coolant oil boost torque pedal gLong gLat afr fuel knock burn)
   carhud reset                  manual values back to defaults
-  carhud drive <mode>           none | comfort | sport | sport+ | eco
+  carhud page [name|next|prev]  map | codriver | engine | timer | grip | night
+  carhud say                    hear the co-driver's voice (voices: carhud setting voiceId ross|drew|maya|tess)
+  carhud timer reset            start the trip timer again
+  carhud atlas [start]          is Atlas installed / open it on the desk screen (parked only)
   carhud settings               the HUD app's settings and their current values
   carhud setting <key> <value>  change one, e.g. carhud setting redline 6500
   carhud obd                    adapter, protocol and every PID reading
@@ -38,7 +41,7 @@ const HELP = `carhud: control the car HUD
   carhud nav test [kmh]|stop|end   a test route where you are and a pretend drive along it
   carhud watch                  live values, refreshed (Ctrl+C to stop)
   carhud log [-f]               the server log (-f: keep following)
-  carhud restart [--rebuild]    restart the HUD app (--rebuild: rebuild it first)
+  carhud restart                restart the HUD
   carhud reload                 reload every HUD and desk screen
   carhud screens                what each display shows
   carhud screens set <out> <screen> [mirror|flip|url=...]   e.g. carhud screens set HDMI-1 console
@@ -78,7 +81,6 @@ const get = (p) => req('GET', p);
 const post = (p, b) => req('POST', p, b || {});
 const n = (v, d) => (typeof v === 'number' && isFinite(v) ? v.toFixed(d || 0) : '--');
 const pad = (s, w) => String(s).padEnd(w);
-const DRIVES = { none: null, comfort: 4, sport: 1, 'sport+': 2, sportplus: 2, eco: 7, ecopro: 7 };
 
 function valuesLine(v) {
     const h = v.hud || {};
@@ -94,7 +96,7 @@ async function main() {
         case 'status': {
             const [s, v] = await Promise.all([get('/api/state'), get('/api/values')]);
             console.log('CarHUD ' + s.version + '   HUD app: ' + s.app);
-            console.log('source: ' + s.source + (s.auto ? ' (auto)' : '') + '   drive mode: ' + (s.drive === null ? 'not sent' : s.drive));
+            console.log('source: ' + s.source + (s.auto ? ' (auto)' : ''));
             console.log('OBD: ' + s.obd.state + (s.obd.detail ? ' (' + s.obd.detail + ')' : ''));
             console.log(valuesLine(v));
             return;
@@ -114,11 +116,16 @@ async function main() {
             return;
         }
         case 'reset': { await post('/api/manual', { reset: true }); console.log('manual values reset'); return; }
-        case 'drive': {
-            const k = String(args[0] || '').toLowerCase();
-            if (!(k in DRIVES)) throw new Error('carhud drive none|comfort|sport|sport+|eco');
-            await post('/api/drive', { value: DRIVES[k] }); console.log('drive mode: ' + k);
-            return;
+        case 'page': {
+            const p = args[0], r = await post('/api/rally/page', !p || p === 'next' ? { by: 1 } : p === 'prev' ? { by: -1 } : { page: p });
+            if (r.error) throw new Error(r.error); console.log('page: ' + r.page); return;
+        }
+        case 'say': await post('/api/rally/say', {}); return;
+        case 'timer': await post('/api/rally/timer/reset', {}); console.log('trip timer reset'); return;
+        case 'atlas': {
+            const r = args[0] === 'start' ? await post('/api/atlas/start', {}) : await get('/api/atlas');
+            if (r.error) throw new Error(r.error);
+            console.log('Atlas: ' + (r.running ? 'open, it has the OBD adapter' : r.installed ? 'installed, not open' : 'not in ' + r.dir + ' (see the README)')); return;
         }
         case 'settings': {
             const s = await get('/api/settings');
@@ -244,7 +251,7 @@ async function main() {
             }
             throw new Error('carhud nav test [kmh] | stop | end');
         }
-        case 'restart': { await post('/api/app/restart', { rebuild: args[0] === '--rebuild' }); console.log('restarting the HUD app' + (args[0] === '--rebuild' ? ' (rebuilding)' : '')); return; }
+        case 'restart': { await post('/api/app/restart', {}); console.log('restarting the HUD'); return; }
         case 'reload': { await post('/api/displays/reload'); console.log('screens reloading'); return; }
         case 'screens': {
             // the window launcher's own options still go straight to it
@@ -265,7 +272,7 @@ async function main() {
                 const [, output, screen, ...more] = args;
                 if (!output || !screen) throw new Error('carhud screens set <output> <screen>   (carhud screens lists both)');
                 const ch = { output, screen };
-                more.forEach((m) => { if (/^no(mirror|flip|bmw)$/.test(m)) ch[m.slice(2)] = false; else if (/^(mirror|flip|bmw)$/.test(m)) ch[m] = true; else if (m.startsWith('url=')) ch.url = m.slice(4); });
+                more.forEach((m) => { if (/^no(mirror|flip)$/.test(m)) ch[m.slice(2)] = false; else if (/^(mirror|flip)$/.test(m)) ch[m] = true; else if (m.startsWith('url=')) ch.url = m.slice(4); });
                 const r = await post('/api/screens', ch);
                 if (r.error) throw new Error(r.error);
                 console.log(output + ' now shows ' + (r.types[screen] || screen));

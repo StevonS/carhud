@@ -74,12 +74,12 @@ class Screens extends EventEmitter {
     /** the old settings (v2.2 and before) decide the first layout: HUD on HDMI, desk on the other */
     defaults(name, index, names) {
         const c = this.cfg;
-        if (name === LCD) return { screen: 'debug', mirror: false, flip: false, bmw: false, rotate: 'normal', url: '' };
+        if (name === LCD) return { screen: 'debug', mirror: false, flip: false, rotate: 'normal', url: '' };
         names = names.filter((n) => n !== LCD);
         const hudOut = c.HUD_OUTPUT && c.HUD_OUTPUT !== 'auto' ? c.HUD_OUTPUT : (names.find((n) => /^HDMI/.test(n)) || names[0]);
         const deskOut = c.DESK_OUTPUT && c.DESK_OUTPUT !== 'auto' ? c.DESK_OUTPUT : (names.find((n) => /^DSI/.test(n) && n !== hudOut) || names.find((n) => n !== hudOut));
         const screen = name === hudOut ? 'hud' : name === deskOut ? 'desk' : 'console';
-        return { screen, mirror: c.HUD_MIRROR === '1', flip: c.HUD_FLIP === '1', bmw: c.HUD_BMW_ZONE === '1', rotate: 'normal', url: '' };
+        return { screen, mirror: c.HUD_MIRROR === '1', flip: c.HUD_FLIP === '1', rotate: 'normal', url: '' };
     }
 
     /** what each output shows: saved choices for the outputs we know, defaults for new ones */
@@ -101,7 +101,7 @@ class Screens extends EventEmitter {
         const cur = this.assignments()[output] || this.defaults(output, 0, this.outputs.map((o) => o.name));
         const next = Object.assign({}, cur);
         if (changes.screen !== undefined) { if (!TYPES[changes.screen]) throw new Error('unknown screen ' + changes.screen); next.screen = changes.screen; }
-        ['mirror', 'flip', 'bmw'].forEach((k) => { if (changes[k] !== undefined) next[k] = !!changes[k]; });
+        ['mirror', 'flip'].forEach((k) => { if (changes[k] !== undefined) next[k] = !!changes[k]; });
         if (changes.rotate !== undefined && output === LCD && changes.rotate !== 'normal') throw new Error('the LCD is turned when it is set up: carhud lcd setup MODEL 0|90|180|270');
         if (changes.rotate !== undefined) { if (!ROTATIONS.includes(changes.rotate)) throw new Error('rotate: ' + ROTATIONS.join(', ')); next.rotate = changes.rotate; }
         if (changes.url !== undefined) next.url = String(changes.url);

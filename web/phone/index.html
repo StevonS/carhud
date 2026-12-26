@@ -31,11 +31,15 @@
   .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .chips button { padding: 6px 10px; font-size: 14px; border-radius: 999px; }
+  .pages { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .pages .on { background: var(--accent); border-color: var(--accent); color: #111; }
+  .fld { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; }
+  .fld select { font-size: 16px; padding: 10px; border-radius: 10px; min-width: 55%; }
   .hidden { display: none !important; }
 </style>
 </head>
 <body>
-<header><h1><b>CAR</b>HUD</h1><span class="grow"></span><span id="link" class="pill">connecting</span></header>
+<header><h1><b>RALLY</b>HUD</h1><span class="grow"></span><span id="link" class="pill">connecting</span></header>
 
 <div id="insecure" class="card hidden">
   <b>Location needs the secure address.</b>
@@ -55,6 +59,22 @@
 </section>
 
 <section class="card">
+  <h2>HUD page</h2>
+  <div class="pages" id="pages"></div>
+  <div class="row2" style="margin-top:8px"><button id="prev">◀ Previous</button><button id="next">Next ▶</button></div>
+</section>
+
+<section class="card">
+  <h2>Co-driver</h2>
+  <div class="row2"><button id="voiceOn">Voice on</button><button id="hear">Hear it</button></div>
+  <label class="fld">Voice <select id="voiceId"></select></label>
+  <label class="fld">Volume <select id="voiceVolume"></select></label>
+  <label class="fld">Calls come <select id="timing"></select></label>
+  <div class="row2" style="margin-top:8px"><button id="timer">Reset trip timer</button><span></span></div>
+  <div class="note" id="roadsNote">With no route set, this phone downloads the roads around you so the co-driver can still read the bends.</div>
+</section>
+
+<section class="card">
   <h2>Bluetooth</h2>
   <div id="btLine" class="muted" style="font-size:14px">--</div>
   <button id="pairBtn" class="wide" style="margin-top:10px">Pair this phone</button>
@@ -67,6 +87,7 @@
     <div class="turn"><canvas id="arrow" width="152" height="152" style="width:76px;height:76px"></canvas><div><div class="d" id="tDist"></div><div id="tText"></div><div class="s" id="tLeft"></div></div></div>
     <div class="warn hidden" id="reroute" style="margin-top:8px">Off the route: finding a new one...</div>
     <div class="row2" style="margin-top:12px"><button id="end">End</button><button id="again">Reroute</button></div>
+    <button id="saveRoute" class="wide" style="margin-top:8px">Save this route</button>
   </div>
   <div id="navIdle">
     <input type="search" id="q" placeholder="Where to?" autocomplete="off" enterkeyhint="search">
@@ -74,6 +95,14 @@
     <div class="results" id="results"></div>
     <div class="note" id="navNote"></div>
   </div>
+</section>
+
+<section class="card">
+  <h2>Saved routes</h2>
+  <div class="results" id="saved"></div>
+  <input type="file" id="gpx" accept=".gpx,application/gpx+xml,text/xml,application/xml" class="hidden">
+  <button id="gpxBtn" class="wide" style="margin-top:10px">Add a GPX file</button>
+  <div class="note" id="savedNote">A saved route is followed exactly: leaving it doesn't plan a new one.</div>
 </section>
 
 <script src="/js/carhud.js"></script>
@@ -97,10 +126,11 @@
   api('/api/phone/config').then((c) => { Object.assign(cfg, c); });
 
   const link = connect({}, {
-    open: () => { $('#link').className = 'pill ok'; $('#link').textContent = 'connected'; },
+    open: () => { roadsAt = null; loadSaved(); $('#link').className = 'pill ok'; $('#link').textContent = 'connected'; },
     close: () => { $('#link').className = 'pill bad'; $('#link').textContent = 'no connection to the Pi'; },
     message: (m) => {
       if (m.t === 'state') $('#hudSrc').textContent = 'HUD: ' + m.source;
+      if (m.t === 'settings') renderSettings(m);
       if (m.t === 'nav') { nav = m; renderNav(); }
       if (m.t === 'pair' || m.t === 'pair-done') CarHudPair.handle(m);
       if (m.t === 'phone') {
@@ -123,6 +153,7 @@
     $('#speed').firstChild.textContent = lastFix.speed === null ? '--' : Math.round(lastFix.speed * 3.6);
     $('#acc').textContent = '± ' + Math.round(c.accuracy) + ' m';
     if (link.open) link.ws.send(JSON.stringify(Object.assign({ t: 'gps' }, lastFix)));
+    getRoads();
   }
   async function startShare() {
     if (!navigator.geolocation) { $('#shareNote').textContent = 'This browser has no location.'; return; }
@@ -141,6 +172,68 @@
   $('#share').onclick = () => (watchId === null ? startShare() : stopShare());
   document.addEventListener('visibilitychange', async () => { if (!document.hidden && watchId !== null && !wake) { try { wake = await navigator.wakeLock.request('screen'); } catch (e) { /* */ } } });
   try { if (localStorage.getItem('carhud.share') === '1' && window.isSecureContext) startShare(); } catch (e) { /* private */ }
+
+  /* ---------- HUD page and co-driver ---------- */
+  const setting = (key, value) => api('/api/setting', { key, value });
+  $('#next').onclick = () => api('/api/rally/page', { by: 1 });
+  $('#prev').onclick = () => api('/api/rally/page', { by: -1 });
+  $('#hear').onclick = () => api('/api/rally/say', {});
+  $('#timer').onclick = () => api('/api/rally/timer/reset', {});
+  function renderSettings(m) {
+    const of = (k) => m.schema.find((s) => s.key === k), v = m.values;
+    $('#pages').innerHTML = '';
+    of('page').options.forEach(([id, n]) => $('#pages').append(h('button', { class: v.page === id ? 'on' : '', onclick: () => api('/api/rally/page', { page: id }) }, n)));
+    $('#voiceOn').textContent = v.voice ? 'Voice on' : 'Voice off'; $('#voiceOn').classList.toggle('primary', v.voice);
+    $('#voiceOn').onclick = () => setting('voice', !v.voice);
+    ['voiceId', 'voiceVolume', 'timing'].forEach((k) => {
+      const s = of(k), box = $('#' + k); box.innerHTML = '';
+      (s.options || s.steps.map((x) => [x, x + '%'])).forEach(([id, n]) => { const o = h('option', { value: id }, n); o.selected = v[k] === id; box.append(o); });
+      box.onchange = () => setting(k, s.steps ? Number(box.value) : box.value);
+    });
+  }
+
+  /* ---------- the roads around you, for notes without a route (OpenStreetMap, over the phone's mobile data) ---------- */
+  let roadsAt = null, roadsBusy = false, roadsWait = 0;
+  const metres = (a, b) => Math.hypot((a.lat - b.lat) * 111195, (a.lon - b.lon) * 111195 * Math.cos(a.lat * Math.PI / 180));
+  async function getRoads() {
+    if (roadsBusy || Date.now() < roadsWait || !cfg.roads || (roadsAt && metres(roadsAt, lastFix) < 1500)) return;
+    roadsBusy = true;
+    const here = { lat: lastFix.lat, lon: lastFix.lon };
+    try {
+      const q = '[out:json][timeout:20];way(around:3500,' + here.lat.toFixed(5) + ',' + here.lon.toFixed(5) + ')[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"];out geom;';
+      const r = await fetch(cfg.roads, { method: 'POST', body: new URLSearchParams({ data: q }) });
+      if (!r.ok) throw new Error('map server busy (' + r.status + ')');
+      const roads = (await r.json()).elements.filter((w) => w.geometry).map((w) => { const g = w.tags || {}, back = g.oneway === '-1', pts = w.geometry.map((p) => [p.lon, p.lat]);
+        return { name: g.name || g.ref || '', oneway: back || g.oneway === 'yes' || g.junction === 'roundabout' || g.highway === 'motorway', pts: back ? pts.reverse() : pts }; });
+      const a = await api('/api/phone/roads', { roads });
+      if (a.error) throw new Error(a.error);
+      roadsAt = here; $('#roadsNote').textContent = a.roads + ' roads around you are on the HUD.';
+    } catch (e) { roadsWait = Date.now() + 30000; $('#roadsNote').textContent = 'Couldn\'t get the roads around you (' + e.message + '). Trying again in 30 seconds.'; }
+    roadsBusy = false;
+  }
+
+  /* ---------- saved routes ---------- */
+  async function loadSaved() {
+    const list = await api('/api/routes').catch(() => []), box = $('#saved'); box.innerHTML = '';
+    if (!Array.isArray(list) || !list.length) { box.append(h('div', { class: 'muted' }, 'None yet. Save a route while navigating, or add a GPX file.')); return; }
+    list.forEach((r) => {
+      const go = (reverse) => async () => { const a = await api('/api/routes/load', { id: r.id, reverse }); $('#savedNote').textContent = a.error || 'Loaded ' + r.name + (reverse ? ', reversed.' : '.'); };
+      let sure = false; const del = h('button', { onclick: async () => { if (!sure) { sure = true; del.textContent = 'Delete it?'; return; } await api('/api/routes/delete', { id: r.id }); loadSaved(); } }, 'Delete');
+      box.append(h('div', { class: 'res' }, h('b', {}, r.name), h('span', {}, r.km + ' km'), h('div', { class: 'chips' }, h('button', { class: 'primary', onclick: go(false) }, 'Drive'), h('button', { onclick: go(true) }, 'Reverse'), del)));
+    });
+  }
+  async function saveAs(name, route) { const a = await api('/api/routes/save', { name, route }); $('#savedNote').textContent = a.error || 'Saved ' + a.name + ', ' + a.km + ' km.'; loadSaved(); }
+  $('#saveRoute').onclick = () => { const name = prompt('Name this route', (nav && nav.dest) || ''); if (name) saveAs(name); };
+  $('#gpxBtn').onclick = () => $('#gpx').click();
+  $('#gpx').onchange = async () => {
+    const f = $('#gpx').files[0]; $('#gpx').value = ''; if (!f) return;
+    const x = new DOMParser().parseFromString(await f.text(), 'text/xml');
+    const pick = (t) => Array.from(x.getElementsByTagName(t)).map((p) => [Number(p.getAttribute('lon')), Number(p.getAttribute('lat'))]);
+    let pts = pick('trkpt'); if (pts.length < 2) pts = pick('rtept');
+    if (pts.length < 2) { $('#savedNote').textContent = 'No track or route in that file.'; return; }
+    const n = x.getElementsByTagName('name')[0];
+    saveAs((n && n.textContent) || f.name.replace(/\.gpx$/i, ''), { coords: pts });
+  };
 
   /* ---------- destinations ---------- */
   const recent = (() => { try { return JSON.parse(localStorage.getItem('carhud.recent') || '[]'); } catch (e) { return []; } })();
@@ -213,7 +306,9 @@
     $('#tText').textContent = nav.next && !nav.arrived ? nav.next.text || NavIcon.text(nav.next) : nav.dest || '';
     $('#tLeft').textContent = nav.left !== undefined ? NavIcon.dist(nav.left) + ' left' + (nav.eta ? ' · arrive ' + new Date(nav.eta).toTimeString().slice(0, 5) : '') : '';
     $('#reroute').classList.toggle('hidden', !nav.offRoute);
-    if (nav.offRoute && Date.now() - rerouteAt > 15000 && recent[0]) { rerouteAt = Date.now(); go(recent[0]); }
+    $('#reroute').textContent = nav.fixed ? 'Off the saved route: head back to it.' : 'Off the route: finding a new one...';
+    $('#again').classList.toggle('hidden', !!nav.fixed); $('#saveRoute').classList.toggle('hidden', !!nav.fixed);
+    if (nav.offRoute && !nav.fixed && Date.now() - rerouteAt > 15000 && recent[0]) { rerouteAt = Date.now(); go(recent[0]); }
   }
 })();
 </script>

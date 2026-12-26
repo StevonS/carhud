@@ -1,20 +1,20 @@
-# CarHUD
+# RallyHUD
 
-A DIY car head-up display on a Raspberry Pi:
+A rally-themed head-up display for a car, on a Raspberry Pi. It's a separate version of [CarHUD](https://github.com/StevonS/carhud/tree/main) (the Evangelion one): same OBD-II, phone link, desk and updater, with a new HUD in place of the EVA app.
 
-- **HUD screen**: the [EVA HUD](https://github.com/PenguinDukeYDAuto/idrive7-EVAHUD) graphics, reflected off the windshield
-- **Desk screen**: a small touch desktop on the second display (gauges, HUD controls, OBD, music, system, your own apps)
-- **OBD-II**: live data from the car through a USB ELM327 cable
-- **Phone link**: Bluetooth music, now playing, iPhone notifications and calls, plus a phone app for GPS, navigation and viewing the HUD on the phone
-- **Control panel**: a debugging page you open from your laptop or phone, with a live view of the HUD
+- **HUD screen**, reflected off the windshield, with six pages and your speed on every one: Map, Co-driver, Engine, Timer, G-force and Night
+- **Co-driver**: pace notes worked out from the shape of the road ("three left, into two right, 200"), shown and spoken in one of four natural voices, with or without a route set
+- **Phone app**: changes pages, picks the voice, plans routes, saves them, loads GPX files, shares GPS
+- **Desk screen, OBD-II, Bluetooth music, control panel**: as in CarHUD
+- **Atlas**: a desk tile that hands your own copy of Atlas the OBD adapter
 
-Updating is one command, `carhud update`, which pulls this repo and redoes only what changed.
+Pace notes describe the bend on the map and nothing else. The map doesn't know about ice, gravel, crests, traffic, speed limits or what's round the corner. "Flat" means no bend is close, not that it's safe to go flat out.
 
 ```
             ┌──────────── Raspberry Pi ─────────────┐
  OBD-II ──► │ carhud server (Node)                  │ ──HDMI──► HUD screen  (/hud)
  USB cable  │  ├─ OBD reader (ELM327)               │ ──DSI───► desk screen (/desk/)
-            │  ├─ EVA HUD app (its own renderer)     │
+            │  ├─ rally HUD, pace notes, co-driver   │──sound──► car AUX
             │  └─ web server :8078 ────────────────┼──Wi-Fi──► control panel on your laptop (/)
             └───────────────────────────────────────┘
 ```
@@ -32,20 +32,20 @@ Updating is one command, `carhud update`, which pulls this repo and redoes only 
 2. Boot it, SSH in (`ssh <you>@carhud.local`), then:
    ```
    sudo apt-get install -y git
-   sudo git clone https://github.com/StevonS/carhud.git /opt/carhud
+   sudo git clone -b rally https://github.com/StevonS/carhud.git /opt/carhud
    sudo bash /opt/carhud/install.sh
    sudo reboot
    ```
    This takes 20–40 minutes on a Pi 3.
 
-### From the v1 setup kit (the zip)
-v2 replaces it. Your `/etc/carhud.conf` settings are kept and new ones are added.
+### Switching a Pi that already runs CarHUD
 ```
-sudo mv /opt/carhud /opt/carhud.old
-sudo git clone https://github.com/StevonS/carhud.git /opt/carhud
-sudo bash /opt/carhud/install.sh
-sudo reboot
+cd /opt/carhud
+git fetch origin
+git checkout rally
+sudo bash install.sh --update
 ```
+Your settings, paired phones, learned gears and music stay. To go back to the Evangelion HUD, do the same with `git checkout main`. `carhud update` always updates whichever one you're on.
 
 ### Updating
 ```
@@ -61,21 +61,20 @@ Your settings, your desk apps (`~/carhud-apps`) and your music are never touched
 ### Control panel: `http://carhud.local/` (or `:8078`)
 Open it from any device on the same network (`carhud url` prints the address).
 
-- **Live view** of the HUD with layer outlines, a road backdrop, a mirrored view, 1:1 size, a frame-rate limit for slow Wi-Fi, and screenshots. The stats show redraws, data rate, frame age and round trip.
+- **Live view** of the HUD with a road backdrop, a mirrored view, 1:1 size, a frame-rate limit for slow Wi-Fi, and screenshots. The stats show redraws, data rate, frame age and round trip.
 - **Source** decides what drives the HUD:
 
   | Source | What the HUD shows |
   |---|---|
   | **Auto** | OBD when the adapter answers, else the phone's GPS while it shares, else Demo (default) |
-  | **Demo** | The HUD app's own 22 s loop: a drive, then every alert. It changes screens by itself. |
+  | **Demo** | A car driving a made-up 3.6 km road with every kind of bend |
   | **Manual** | Exactly the values you set, held until you change them |
   | **OBD** | The car. Engine off shows the parked screens. |
   | **GPS** | Speed and G from the phone app when there's no OBD. The gear shows 1 while moving: GPS can't tell the gear. |
   | **Hold** | Freezes whatever is on the HUD right now, in Manual |
 
 - **Signals**: sliders and number boxes for every value, gear buttons (P, R, 1–8), and presets (Idle, Highway, Pull 3rd, Shift light, Overheat, Overboost, Lean, Knock...). Moving any of them switches to Manual.
-- **Drive mode**: Comfort / Sport / Sport+ / Eco Pro, each with its own HUD design.
-- **HUD settings**: the HUD app's own settings (designs per mode, redline, shift point, alert limits, alert previews...).
+- **Page**, **HUD settings**: the page, voice, call timing, redline, temperature warnings, and demo switches (arrive too fast, overheat).
 - **OBD-II**: adapter, protocol, battery voltage, poll rate, every PID with its update rate, and the live rpm-per-km/h used for the gear.
 - **Log** with level filter and search; **Streams** shows each connected screen and whether it is keeping up.
 
@@ -83,8 +82,23 @@ Open it from any device on the same network (`carhud url` prints the address).
 The full-screen HUD for a phone. See *Phone link* below.
 
 ### The HUD screen: `/hud`
-URL options: `?mirror=1` `?flip=1` `?bmw=1` (BMW speed zone) `?native=1` (1:1) `?stats=1` `?fps=15`.
-With a keyboard plugged in: **s** stats, **m** mirror, **f** flip, **o** outlines, **b** BMW zone, **n** native size, **r** reload.
+URL options: `?mirror=1` `?flip=1` `?native=1` (1:1) `?stats=1` `?fps=15`.
+With a keyboard plugged in: **left / right** change the page, **s** stats, **m** mirror, **f** flip, **n** native size, **r** reload. A cheap Bluetooth or USB button that sends the right-arrow key works as a page button.
+
+### The co-driver
+- **1 is the tightest bend, 6 the fastest.** Also: hairpin, junction, tightens, opens, long, into, flat.
+- **Caution marks**: one for a hairpin, junction or tightening bend; two or three when your speed needs firm or hard braking for the next bend.
+- **With a route**, it reads the route. **Without one**, the phone downloads the roads within 3.5 km (OpenStreetMap) and the Pi follows the road you're on. Where it can't tell which way you'll go, it says "junction ahead" and stops there.
+- It needs the phone's GPS (*Share location*). With no position for 4 seconds it stops rather than read old notes.
+- **Voices**: Ross, Drew, Maya, Tess. Every phrase is recorded in advance (`tools/render_voices.py`), so a Pi 3 only plays them. They come out of the same output as the music (`carhud audio`).
+
+### Atlas
+[Atlas](https://motorsportsresearch.org) (North American Motorsports Research) reads, edits, logs and flashes the VB WRX's ECU. It's free for personal use but **closed source and all rights reserved**, so none of it is in this repo and the HUD can't tune the car itself. What this does is get out of its way:
+- The desk's **Atlas** tile (or `carhud atlas start`) stops the HUD's OBD reader, opens Atlas on the desk screen, and takes the adapter back when Atlas closes. It refuses while the car is moving.
+- You install it yourself: download **Linux arm64** and the VB definitions, then `mkdir -p ~/Atlas && tar xzf Atlas_Linux_arm64.tar.gz -C ~/Atlas`. About 1.2 GB.
+- It needs a **Pi 4 or 5 with 4 GB**: Atlas takes 512 MB the moment it starts, and a Pi 3 has 1 GB for everything. A laptop is the safer place to flash from.
+- An **OpenPort 2.0 or OBDLink EX** can flash; a plain ELM327 cable can only log. The OBDLink EX also takes ELM327 commands, so it should suit the HUD too (not tried yet).
+- Atlas can't be used on a car married to a COBB Accessport until that's unmarried.
 
 ### The desk: `/desk/`
 The second screen's home screen. Built-in apps:
@@ -92,7 +106,7 @@ The second screen's home screen. Built-in apps:
 | App | |
 |---|---|
 | Gauges | Speed, gear, rpm bar and every reading the car gives (coolant, oil, boost, AFR, battery, throttle, load, intake, fuel, fuel rate...) |
-| HUD | The HUD live, plus source, hold and drive mode buttons |
+| HUD | The HUD live, plus source, hold, page and timer buttons |
 | OBD | Adapter status and every PID |
 | Phone | Pair phones, now playing with controls and volume, iPhone notifications and calls |
 | Navigate | The next turn, distance, time left and a route map |
@@ -108,12 +122,15 @@ carhud status                     source, app, OBD, values
 carhud source auto|demo|manual|obd
 carhud hold
 carhud set rpm=6500 speed=110 gear=3
-carhud drive sport
+carhud page next                  or map, codriver, engine, timer, grip, night
+carhud say                        hear the voice (carhud setting voiceId maya)
+carhud timer reset
+carhud atlas [start]
 carhud settings / carhud setting redline 6500
 carhud obd                        adapter + every PID
 carhud watch                      live values
 carhud log -f                     follow the log
-carhud restart [--rebuild]        restart the HUD app
+carhud restart                    restart the HUD
 carhud reload                     reload all screens
 carhud screens [set|rotate|identify]   what each display shows (see Screens)
 carhud screens --windowed|--stop
@@ -170,7 +187,9 @@ These are remembered on each phone. Set the phone's brightness to full, and Auto
 **The phone app** over Wi-Fi: `https://carhud.local:8443/phone/`, or `https://10.42.0.1:8443/phone/` in the car:
 - **Show HUD**: the live HUD full-screen on the phone. Handy without a display, and with **Mirror** a phone lying on the dash works as a reflection HUD.
 - **Share location**: the phone's GPS gives the HUD its speed and G-forces when there's no OBD. *Auto* switches to it by itself; OBD still wins when connected.
-- **Navigate**: search a place and the phone plans the route with its own mobile data (OpenStreetMap's Nominatim + OSRM). The Pi then follows it. The next turn and distance show on the HUD, where BMW's speed readout would be. The desk's **Navigate** app shows the turn, distance left, arrival time and a route map. Leaving the route makes the phone find a new one.
+- **HUD page**, **Co-driver**: change the page, voice, volume and how early calls come.
+- **Saved routes**: save the route you're on, add a GPX file, drive either way round. A saved route is followed exactly; leaving it doesn't plan a new one.
+- **Navigate**: search a place and the phone plans the route with its own mobile data (OpenStreetMap's Nominatim + OSRM). The Pi then follows it. The next turn and distance show on the HUD's Map page. The desk's **Navigate** app shows the turn, distance left, arrival time and a route map. Leaving the route makes the phone find a new one.
 - Keep the page open while driving: phones stop sharing location from background pages. The app keeps the screen on.
 
 **Wi-Fi in the car**: when no known network is in range, the Pi starts its own hotspot (`PHONE_AP=auto`). Its name and password are on the desk's System app, and in `/etc/carhud.conf`. Phones keep using mobile data for the internet while connected. Switch by hand with `carhud wifi hotspot` / `carhud wifi home`, or the System app. `carhud wifi hotspot 15` tries it for 15 minutes, then goes back to home Wi-Fi. If the hotspot doesn't start, the Pi goes back to home Wi-Fi within a minute, and `carhud wifi log` says why. The log also records each phone's attempt to join (refused for a wrong password, joined, got an address). If a phone can't join, `carhud wifi hotspot 10 open` starts a password-free test hotspot to narrow it down.
@@ -240,21 +259,25 @@ All in `/etc/carhud.conf`, with comments. Restart after changes: `sudo systemctl
 - `carhud status` / `carhud log -f` / `journalctl -u carhud -f`
 - HUD looks laggy? Open `/hud?stats=1` on the Pi: **frame age** should be a few ms. On the control panel, the Streams table shows whether a screen is skipping frames (it never queues old ones).
 - HUD stuck on one screen? Check the Source: Demo loops by itself; Manual holds whatever you set.
-- Editing the HUD graphics? Set `EVA_WATCH=1`, and saving files in `/opt/evahud` rebuilds and restarts it.
+- Editing the HUD graphics? They're in `web/js/rally.js`; reload the screen (**r**) to see a change.
 
 ---
 
 ## Developing
-- Run it on your laptop: `CARHUD_CONF=./dev.conf node server/main.js` with `EVA_DIR=` pointing at a baked copy of idrive7-EVAHUD, then open http://localhost:8078.
+- Run it on your laptop: `CARHUD_CONF=./dev.conf node server/main.js`, then open http://localhost:8078/hud.
+- Checks: `node test/test_rally.js`.
 - Workflow: change → commit → push → `carhud update` on the Pi.
 - No npm dependencies: Node's standard library only, so updates don't need `npm install`.
 
 | Path | |
 |---|---|
 | `server/main.js` | the server: sources, HTTP API, WebSocket |
-| `server/render.js` | the stand-in for the car's cluster-render that the HUD app draws through |
-| `server/stream.js` | sends only changed pixels; a slow screen gets the newest picture, never a backlog |
-| `server/eva.js` | builds and runs the HUD app |
+| `server/rally.js` | the HUD's brain: road, notes, timer, settings, messages to the screens |
+| `server/roads.js` | the road ahead without a route |
+| `server/voice.js`, `sounds/voices/` | the co-driver's voice |
+| `server/saved.js`, `server/atlas.js` | saved routes; the Atlas hand-over |
+| `web/js/pacenotes.js`, `caller.js` | road shape to notes; when to say what |
+| `web/js/rally.js`, `stage.js` | the drawing; the demo drive |
 | `server/obd/` | ELM327 driver, PID table, gear/boost/AFR maths |
 | `server/screens.js`, `server/lcd.js` | what each display shows; the SPI LCD and its touch mapping |
 | `server/phone/` | Bluetooth helper (Python + BlueZ D-Bus), GPS, route following |
@@ -262,16 +285,18 @@ All in `/etc/carhud.conf`, with comments. Restart after changes: `sudo systemctl
 | `web/` | control panel (`index.html`), HUD screen (`hud.html`), shared JS |
 | `desk/` | the desk and its built-in apps |
 | `system/` | config, service, screens script, updater |
-| `eva.ref` | the HUD project version this release uses (updates move it on deliberately) |
 
 ### API
 `GET /api/state`, `/api/values`, `/api/obd`, `/api/settings`, `/api/logs`, `/api/system`
 `GET /api/phone`; `POST /api/phone/{discoverable,pair,media,volume,connect,disconnect,forget,notification,gps,route,route/clear,simulate,test-notification}`
 `GET /api/lcd`; `POST /api/lcd/{setup {model, rotate},off,test,calibrate,calibration {points},calibration/reset,region}`
-`POST /api/source {source}`, `/api/hold`, `/api/manual {values, reset}`, `/api/drive {value}`, `/api/setting {key, value}`, `/api/app/restart {rebuild}`, `/api/obd/reconnect`, `/api/displays/reload`, `/api/system/{update,screens,restart,reboot}`
-WebSocket `/ws`: `?target=hud` for the pixel stream; JSON messages `state`, `values`, `obd`, `settings`, `status`, `log` (with `?log=1`).
+`GET /api/rally`; `POST /api/rally/{page {page or by},timer/reset,say,demo {hot, heat}}`, `POST /api/phone/roads {roads}`
+`GET /api/routes`; `POST /api/routes/{save {name, route},load {id, reverse},delete {id}}`; `GET /api/atlas`, `POST /api/atlas/start`
+`POST /api/source {source}`, `/api/hold`, `/api/manual {values, reset}`, `/api/setting {key, value}`, `/api/app/restart`, `/api/obd/reconnect`, `/api/displays/reload`, `/api/system/{update,screens,restart,reboot}`
+WebSocket `/ws`: `?target=hud` for the HUD's `rally` and `road` messages; also `state`, `values`, `obd`, `settings`, `status`, `log` (with `?log=1`).
 
 ## Credits
-- HUD graphics and app: [idrive7-EVAHUD](https://github.com/PenguinDukeYDAuto/idrive7-EVAHUD) by DukeAPenguin (MIT), built on bimmer-lab's HUD engine (MIT) and cauliflowermossgrape's MGU App Kit (MIT). It's downloaded at install, not included here. It's an unofficial fan project using Evangelion's look.
-- `server/render.js` and `web/js/hudview.js` are adapted from that project's bench (MIT).
-- Fonts: Barlow (OFL) and Shippori Mincho B1 (OFL), downloaded at install. MatissePro is commercial and is never included.
+- Built on CarHUD. Its original Evangelion HUD, [idrive7-EVAHUD](https://github.com/PenguinDukeYDAuto/idrive7-EVAHUD), isn't used here.
+- Voices made with [Piper](https://github.com/OHF-voice/piper1-gpl) from LibriTTS (CC BY 4.0): see `sounds/voices/LICENSE.txt`.
+- Font: Barlow Condensed (OFL, `web/fonts/OFL.txt`). Roads and routes: © OpenStreetMap contributors, via Overpass, OSRM and Nominatim.
+- Atlas is North American Motorsports Research's own software; this project isn't connected with them.

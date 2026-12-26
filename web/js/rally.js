@@ -1,0 +1,219 @@
+/* rally.js: the rally HUD, drawn on an 800x480 canvas. Black is see-through on the windshield, so it
+ * only draws bright shapes. Speed sits in the same place on every page.
+ *
+ *   const hud = new RallyHud(canvas);  hud.page = 'map'|'codriver'|'engine'|'timer'|'grip'|'night';
+ *   hud.draw(frame)   a {t:'rally'} message from the server, plus road: {pts, from, notes, sides, length, line} or null
+ */
+(function (root) {
+  'use strict';
+  const W = '#ffffff', Y = '#ffd21f', B = '#5cc0ff', R = '#ff4436', D = '#93a1ad', F = '#3c4650';
+  const PAGES = ['map', 'codriver', 'engine', 'timer', 'grip', 'night'];
+  const ANGLE = [0, 115, 90, 68, 48, 32, 18];
+  const TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const P = root.Pacenotes;
+  const clock = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') + '.' + Math.floor(s * 10 % 10);
+  const km = (m) => (m < 1000 ? P.roundGap(m) + ' m' : (m / 1000).toFixed(1) + ' km');
+
+  class RallyHud {
+    constructor(canvas) { this.c = canvas; this.g = canvas.getContext('2d'); this.page = 'codriver'; this.trail = []; this.peak = 0; }
+
+    text(s, x, y, size, color, align, weight, italic) {
+      const g = this.g;
+      g.font = (italic ? 'italic ' : '') + (weight || 700) + ' ' + size + 'px "Barlow Condensed", "Arial Narrow", sans-serif';
+      g.textAlign = align || 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = color || W;
+      g.fillText(s, x, y);
+      return g.measureText(s).width;
+    }
+    /** text that shrinks to fit */
+    fit(s, x, y, size, max, color, align) {
+      let z = size; const g = this.g;
+      do { g.font = '700 ' + z + 'px "Barlow Condensed", "Arial Narrow", sans-serif'; z -= 2; } while (g.measureText(s).width > max && z > 18);
+      this.text(s, x, y, z + 2, color, align);
+    }
+
+    draw(s) {
+      const g = this.g;
+      g.setTransform(this.c.width / 800, 0, 0, this.c.height / 480, 0, 0);
+      g.clearRect(0, 0, 800, 480);
+      if (s.page) this.page = s.page;
+      s.notes = s.road && s.at !== null ? s.road.notes : [];
+      s.length = s.road ? s.road.length : 0;
+      const next = s.notes.find((n) => n.end > s.at);
+      const dist = next ? Math.max(0, next.at - s.at) : 0;
+      const care = next && dist < 220 ? P.caution(next, dist, s.speed) : 0;
+      this.shift(s);
+      this.speed(s, care);
+      this[this.page](s, next, dist, care);
+      this.alerts(s, next, care);
+    }
+
+    /* ---------- on every page ---------- */
+    shift(s) {
+      const g = this.g, from = s.redline * 0.72, n = 12, lit = Math.floor((s.rpm - from) / (s.redline * 0.95 - from) * n) + 1;
+      if (s.rpm < from) return;
+      const all = lit > n && Math.floor(performance.now() / 80) % 2;
+      for (let i = 0; i < n; i++) if (i < lit && !(lit > n && all)) { g.fillStyle = i < 6 ? B : i < 10 ? Y : R; g.fillRect(24 + i * 63.5, 10, 54, 12); }
+    }
+    speed(s, care) {
+      const night = this.page === 'night', x = night ? 520 : 236;
+      const color = care === 3 ? R : night ? '#ffb52e' : W;
+      this.text(String(Math.round(s.speed)), x, night ? 330 : 236, night ? 270 : 176, color, 'right');
+      this.text('km/h', x - 4, night ? 380 : 274, 30, D, 'right', 600);
+      if (night) return;
+      if (!s.rpm) return;                                   // phone GPS only: it can't tell the gear or revs
+      const gear = s.gear ? String(s.gear) : 'N';
+      this.g.strokeStyle = F; this.g.lineWidth = 3; this.g.strokeRect(34, 312, 76, 94);
+      this.text(gear, 72, 386, 82, Y, 'center');
+      this.text((s.rpm / 1000).toFixed(1), 236, 362, 54, W, 'right');
+      this.text('× 1000 rpm', 236, 394, 24, D, 'right', 600);
+    }
+    alerts(s, next, care) {
+      const g = this.g;
+      const msg = s.coolant >= s.coolantMax ? 'Coolant ' + Math.round(s.coolant) + '°, ease off' : s.oil >= s.oilMax ? 'Oil ' + Math.round(s.oil) + '°, ease off' : care === 3 ? 'Too fast for the ' + (next.junction ? 'junction' : 'bend') + ', slow down' : '';
+      if (!msg) return;
+      g.fillStyle = R; g.fillRect(0, 432, 800, 48);
+      this.text(msg, 400, 468, 38, '#000', 'center');
+    }
+
+    /* ---------- pages ---------- */
+    map(s) {
+      const g = this.g, cx = 545, cy = 360, scale = clamp(0.95 - s.speed / 260, 0.55, 0.95), road = s.road;
+      if (!road || s.at === null) { this.lost(s); return; }
+      const [x, y, h] = road.line.pose(s.at - road.from), car = { x, y, h }, sin = Math.sin(car.h), cos = Math.cos(car.h);
+      const to = (p) => { const dx = p[0] - car.x, dy = p[1] - car.y; return [cx + (dx * cos - dy * sin) * scale, cy - (dx * sin + dy * cos) * scale]; };
+      const line = (pts, w, color) => { g.strokeStyle = color; g.lineWidth = w; g.lineCap = g.lineJoin = 'round'; g.beginPath(); pts.forEach((p, i) => { const q = to(p); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.stroke(); };
+      g.save(); g.beginPath(); g.rect(285, 30, 515, 400); g.clip();
+      road.sides.forEach((r) => line(r, 5, F));
+      const i = Math.floor((s.at - road.from) / 5);
+      line(road.pts.slice(Math.max(0, i - 40), i + 1), 7, F);
+      line(road.pts.slice(i, i + 180), road.routed ? 12 : 7, road.routed ? Y : D);
+      if (road.routed && road.ends && i + 180 >= road.pts.length) { const q = to(road.pts[road.pts.length - 1]); g.fillStyle = W; g.beginPath(); g.arc(q[0], q[1], 11, 0, TAU); g.fill(); }
+      g.restore();
+      g.fillStyle = W; g.beginPath(); g.moveTo(cx, cy - 22); g.lineTo(cx + 17, cy + 18); g.lineTo(cx, cy + 8); g.lineTo(cx - 17, cy + 18); g.closePath(); g.fill();
+      if (!road.routed) { this.text(s.offRoute ? 'Off the route' : 'No route set', 785, 420, 28, D, 'right', 600); return; }
+      if (s.turn) {
+        g.fillStyle = '#000'; g.fillRect(285, 34, 500, 82);
+        root.NavIcon.draw(g, 290, 42, 68, s.turn.step, Y);
+        this.text(km(s.turn.dist), 372, 96, 62, W);
+        this.fit(s.turn.name || '', 785, 94, 40, 250, D, 'right');
+      }
+      this.text(km(s.left), 785, 384, 40, W, 'right');
+      if (s.eta) this.text('arrive ' + new Date(s.eta).toTimeString().slice(0, 5), 785, 418, 28, D, 'right', 600);
+    }
+
+    /** nothing known about the road: say why */
+    lost(s) {
+      this.text(s.gps ? 'Finding the road' : 'No position', 290, 190, 64, D);
+      this.text(s.gps ? 'Waiting for the map from the phone' : 'Share location in the phone app', 290, 236, 34, D, 'left', 600);
+    }
+
+    codriver(s, next, dist, care) {
+      if (!s.road || s.at === null) { this.lost(s); return; }
+      const g = this.g, list = s.notes.filter((n) => n.end > s.at);
+      const near = next && dist < Math.max(150, s.speed / 3.6 * 7);
+      const x = 290;
+      if (!near) {
+        const run = next ? dist : s.length - s.at;
+        this.bend(370, 150, 170, 0, B);
+        this.text('Flat', 480, 176, 130, B);
+        this.text(P.roundGap(run) + ' m', 480, 236, 58, W);
+      } else {
+        const l = P.label(next), c = care === 3 ? R : care ? Y : W;
+        const deg = next.junction ? 90 * Math.abs(next.dir) : next.hairpin ? 180 : ANGLE[next.grade];
+        this.bend(370, 150, 190, deg * next.dir, c);
+        if (l.big) { this.text(l.big, 480, 216, 220, c); this.fit(l.line, 590, 142, 72, 195, W); this.fit(l.sub, 590, 190, 42, 195, Y); }
+        else { this.fit(l.line, 480, 136, 72, 305, W); this.fit(l.sub, 480, 184, 42, 305, Y); }
+        for (let i = 0; i < care; i++) this.mark(752 - i * 40, 206, 30, care === 3 ? R : Y);
+        const full = Math.max(150, s.speed / 3.6 * 7), part = dist > 0 ? dist / full : 1;
+        g.fillStyle = F; g.fillRect(x, 270, 380, 10); g.fillStyle = c; g.fillRect(x, 262, 380 * clamp(part, 0, 1), 18);
+        this.text(dist > 0 ? P.roundGap(dist) + ' m' : 'Now', 785, 286, 46, c, 'right');
+      }
+      const rest = near ? list.slice(1, 4) : list.slice(0, 3);
+      rest.forEach((n, i) => {
+        const left = x + i * 170, prev = i ? rest[i - 1] : near ? next : null, gap = prev ? n.at - prev.end : n.at - s.at;
+        this.text(gap < 45 ? 'into' : P.roundGap(gap) + ' m', left, 334, 28, D, 'left', 600);
+        const deg = n.junction ? 90 : n.hairpin ? 180 : ANGLE[n.grade];
+        this.bend(left + 34, 384, 70, deg * (n.dir || 1), n.hairpin || n.junction || n.mods.includes('tightens') ? Y : W);
+        this.text(n.junction ? 'Jct' : n.hairpin ? 'Hp' : String(n.grade), left + 78, n.junction || n.hairpin ? 402 : 410, n.junction || n.hairpin ? 48 : 76, W);
+      });
+      if (!list.length) this.text(s.road.routed ? 'Finish' : 'End of known road', x, 384, 44, D);
+    }
+
+    engine(s) {
+      const g = this.g, x0 = 290, n = 32, top = s.redline * 1.06;
+      for (let i = 0; i < n; i++) {
+        const r = (i + 1) / n * top, h = 60 + 70 * Math.pow(i / n, 1.6);
+        g.fillStyle = s.rpm >= r - top / n ? (r > s.redline * 0.97 ? R : r > s.redline * 0.8 ? Y : W) : F;
+        g.fillRect(x0 + i * 15.5, s.rpm >= r - top / n ? 186 - h : 178, 11, s.rpm >= r - top / n ? h : 8);
+      }
+      this.text('Boost', x0, 236, 30, D, 'left', 600);
+      this.text(typeof s.boost === 'number' ? s.boost.toFixed(2) : '--', 785, 240, 60, B, 'right');
+      g.fillStyle = F; g.fillRect(x0, 252, 495, 8); g.fillStyle = B; g.fillRect(x0, 248, 495 * clamp((s.boost || 0) / 1.4, 0, 1), 14);
+      [['Coolant', s.coolant, s.coolantMax], ['Oil', s.oil, s.oilMax], ['Intake', s.iat, 65]].forEach((v, i) => {
+        const x = x0 + i * 170;
+        this.text(v[0], x, 322, 30, D, 'left', 600);
+        this.text(typeof v[1] === 'number' ? Math.round(v[1]) + '°' : '--', x, 396, 82, v[1] >= v[2] ? R : v[1] >= v[2] * 0.93 ? Y : W);
+      });
+    }
+
+    timer(s) {
+      const x = 290;
+      this.text(clock(s.seconds), 785, 168, 150, W, 'right');
+      [['Driven', (s.driven / 1000).toFixed(2), 'km'], ['Average', String(Math.round(s.seconds > 1 ? s.driven / s.seconds * 3.6 : 0)), 'km/h'], ['To go', s.left !== undefined && s.left !== null ? (s.left / 1000).toFixed(1) : '--', 'km']].forEach((v, i) => {
+        this.text(v[0], x + i * 172, 224, 28, D, 'left', 600);
+        const w = this.text(v[1], x + i * 172, 276, 58, i === 2 ? Y : W);
+        this.text(v[2], x + i * 172 + w + 6, 276, 26, D, 'left', 600);
+      });
+      if (!s.splits.length) this.text('First split at 1 km', x, 370, 32, D, 'left', 600);
+      s.splits.slice(-3).forEach((t, i, a) => {
+        const k = (s.splitCount || s.splits.length) - a.length + i + 1, y = 332 + i * 38;
+        this.text('km ' + k, x, y, 32, D, 'left', 600); this.text(clock(t), x + 200, y, 36, W, 'right');
+      });
+    }
+
+    grip(s) {
+      const gx = s.gLat || 0, gy = s.gLong || 0, g = this.g, cx = 470, cy = 232, r = 172, px = cx + gx * r, py = cy + gy * r;       // 1 g at the ring; braking is up
+      g.strokeStyle = F; g.lineWidth = 3;
+      [0.5, 1].forEach((k) => { g.beginPath(); g.arc(cx, cy, r * k, 0, TAU); g.stroke(); });
+      g.beginPath(); g.moveTo(cx - r, cy); g.lineTo(cx + r, cy); g.moveTo(cx, cy - r); g.lineTo(cx, cy + r); g.stroke();
+      this.trail.push([px, py]); if (this.trail.length > 70) this.trail.shift();
+      g.strokeStyle = B; g.lineWidth = 5; g.lineJoin = 'round'; g.beginPath(); this.trail.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke();
+      const tot = Math.hypot(gx, gy); this.peak = Math.max(this.peak * 0.9995, tot);
+      g.fillStyle = tot > 0.6 ? R : Y; g.beginPath(); g.arc(px, py, 15, 0, TAU); g.fill();
+      this.text(tot.toFixed(2), 785, 130, 84, W, 'right'); this.text('g now', 785, 162, 28, D, 'right', 600);
+      this.text(this.peak.toFixed(2), 785, 262, 60, B, 'right'); this.text('g peak', 785, 292, 28, D, 'right', 600);
+    }
+
+    night(s, next, dist, care) {
+      if (care >= 2) { this.bend(660, 230, 130, next.dir * 80, care === 3 ? R : '#ffb52e'); }
+    }
+
+    /* ---------- shapes ---------- */
+    /** a road bending by `deg` (+ right), with an arrowhead; 180 = a hairpin */
+    bend(cx, cy, size, deg, color) {
+      const g = this.g, w = size * 0.15, d = Math.sign(deg) || 1, a = Math.abs(deg);
+      g.save(); g.translate(cx, cy); g.scale(d, 1);
+      g.strokeStyle = g.fillStyle = color; g.lineWidth = w; g.lineCap = 'butt'; g.lineJoin = 'round';
+      const p = []; let x = 0, y = 0, h = 0;
+      const go = (len, turn) => { for (let i = 0; i < 14; i++) { h += turn / 14 * Math.PI / 180; x += Math.sin(h) * len / 14; y -= Math.cos(h) * len / 14; p.push([x, y]); } };
+      p.push([0, 0]);
+      go(size * (a > 150 ? 0.5 : 0.36), 0);
+      if (a) go(size * (a > 150 ? 0.58 : 0.34), a);
+      go(size * (a > 150 ? 0.2 : a ? 0.14 : 0.3), 0);
+      const hs = size * 0.21, tip = [x + Math.sin(h) * hs, y - Math.cos(h) * hs];
+      const xs = p.map((q) => q[0]).concat(tip[0]), ys = p.map((q) => q[1]).concat(tip[1]);
+      g.translate(-(Math.min(...xs) + Math.max(...xs)) / 2, -(Math.min(...ys) + Math.max(...ys)) / 2);
+      g.beginPath(); p.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.stroke();
+      g.translate(x, y); g.rotate(h); g.beginPath(); g.moveTo(0, -hs * 1.15); g.lineTo(hs * 0.95, hs * 0.2); g.lineTo(-hs * 0.95, hs * 0.2); g.closePath(); g.fill();
+      g.restore();
+    }
+    /** one caution mark */
+    mark(x, y, h, color) {
+      const g = this.g; g.fillStyle = color;
+      g.beginPath(); g.moveTo(x + 5, y - h * 0.4); g.lineTo(x + 25, y - h * 0.4); g.lineTo(x + 19, y + h * 0.62); g.lineTo(x + 11, y + h * 0.62); g.closePath(); g.fill();
+      g.fillRect(x + 10, y + h * 0.76, 10, 9);
+    }
+  }
+  RallyHud.PAGES = PAGES;
+  root.RallyHud = RallyHud;
+})(window);

@@ -20,22 +20,27 @@
   <h3>Source</h3>
   <div class="seg" id="src"></div>
   <button id="hold">Hold what's on the HUD</button>
-  <h3>Drive mode</h3>
-  <div class="seg" id="drive"></div>
+  <h3>Page</h3>
+  <div class="seg" id="pages"></div>
+  <h3>Trip</h3>
+  <div class="seg"><button id="timer">Reset timer</button><button id="say">Hear the voice</button></div>
   <h3>Screens</h3>
   <div class="seg"><button id="reload">Reload screens</button><button id="restart">Restart HUD app</button></div>
   <div id="status"></div>
 </div>
 <script src="/js/carhud.js"></script>
 <script src="/js/navicon.js"></script>
+<script src="/js/pacenotes.js"></script>
+<script src="/js/rally.js"></script>
 <script src="/js/hudview.js"></script>
 <script>
 (function () {
-  const { api, connect, $, h, DRIVE } = CarHud;
+  const { api, connect, $, h } = CarHud;
   const view = new HudView($('#c'), { target: 'hud' });
-  connect({ target: 'hud', data: false, fps: 20 }, { message: (m) => view.message(m), binary: (b) => view.binary(b) });
+  connect({ target: 'hud', data: false, fps: 20 }, { message: (m) => view.message(m) });
   ['auto', 'demo', 'manual', 'obd'].forEach((s) => $('#src').append(h('button', { 'data-s': s, onclick: () => api('/api/source', { source: s }) }, CarHud.SOURCE_NAMES[s])));
-  DRIVE.forEach(([v, n]) => $('#drive').append(h('button', { 'data-v': String(v), onclick: () => api('/api/drive', { value: v }) }, n)));
+  $('#timer').onclick = () => api('/api/rally/timer/reset', {});
+  $('#say').onclick = () => api('/api/rally/say', {});
   $('#hold').onclick = () => api('/api/hold', {});
   $('#reload').onclick = () => api('/api/displays/reload', {});
   $('#restart').onclick = () => api('/api/app/restart', {});
@@ -43,9 +48,11 @@
     message: (m) => {
       if (m.t === 'state') {
         document.querySelectorAll('#src button').forEach((b) => b.classList.toggle('on', m.auto ? b.dataset.s === 'auto' : b.dataset.s === m.source));
-        document.querySelectorAll('#drive button').forEach((b) => b.classList.toggle('on', String(m.drive) === b.dataset.v));
       }
-      if (m.t === 'status') $('#status').textContent = m.s;
+      if (m.t === 'settings') {
+        $('#pages').innerHTML = '';
+        m.schema.find((s) => s.key === 'page').options.forEach(([id, n]) => $('#pages').append(h('button', { class: m.values.page === id ? 'on' : '', onclick: () => api('/api/rally/page', { page: id }) }, n)));
+      }
     },
   });
 })();

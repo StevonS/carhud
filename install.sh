@@ -1,5 +1,5 @@
 #!/bin/bash
-# CarHUD installer for a Raspberry Pi running Raspberry Pi OS (Lite or Desktop).
+# RallyHUD installer for a Raspberry Pi running Raspberry Pi OS (Lite or Desktop).
 #
 #   First install:   sudo bash install.sh
 #   Updates:         carhud update   (runs this with --update; only redoes what changed)
@@ -28,10 +28,10 @@ changed() {   # changed <name> <value>: true when value differs from last time (
     echo "$2" > "$f.new"; return 0
 }
 remember() { [ -f "$STATE/$1.new" ] && mv "$STATE/$1.new" "$STATE/$1"; true; }
-echo "CarHUD $VERSION: $MODE for user '$USER_NAME' from $DIR ($(date))"
+echo "RallyHUD $VERSION: $MODE for user '$USER_NAME' from $DIR ($(date))"
 
 # ---------------------------------------------------------------------------------------------
-step "1/10  System packages"
+step "1/9  System packages"
 PKGS="xserver-xorg xinit x11-xserver-utils xinput lightdm lightdm-gtk-greeter openbox obconf tint2 pcmanfm lxterminal mousepad hostapd
 unclutter git curl ca-certificates nodejs python3 python3-pil fonts-dejavu-core fonts-noto-color-emoji openssh-server alsa-utils
 bluez python3-dbus python3-gi openssl avahi-daemon iw rfkill xterm"
@@ -54,7 +54,7 @@ NODE_MAJOR=$(node -p 'process.versions.node.split(".")[0]')
 [ "$NODE_MAJOR" -ge 16 ] || { echo "Node $NODE_MAJOR is too old (need 16+)"; exit 1; }
 
 # ---------------------------------------------------------------------------------------------
-step "2/10  SSH, auto-login desktop, Pi settings"
+step "2/9  SSH, auto-login desktop, Pi settings"
 systemctl enable --now ssh >/dev/null 2>&1 || true
 groupadd -f autologin
 usermod -aG autologin,video,input,plugdev,dialout,audio,bluetooth "$USER_NAME"     # dialout: the OBD-II cable; bluetooth: the phone link
@@ -79,7 +79,7 @@ if [ -f /etc/dphys-swapfile ] && ! grep -q '^CONF_SWAPSIZE=1024' /etc/dphys-swap
 fi
 
 # ---------------------------------------------------------------------------------------------
-step "3/10  Settings ($CONF)"
+step "3/9  Settings ($CONF)"
 DEFAULT_CONF=$(sed "s#/home/USER#$USER_HOME#g" "$DIR/system/carhud.conf")
 if [ ! -f "$CONF" ]; then
     echo "$DEFAULT_CONF" > "$CONF"; echo "created $CONF"
@@ -108,54 +108,16 @@ open(conf, 'w').write(have)
 PY
 fi
 conf_get() { sed -n "s/^$1=//p" "$CONF" | tail -n1 | sed 's/^"\(.*\)"$/\1/'; }
-EVA_DIR=$(conf_get EVA_DIR); EVA_DIR=${EVA_DIR:-/opt/evahud}
 USER_APPS=$(conf_get USER_APPS_DIR); USER_APPS=${USER_APPS:-$USER_HOME/carhud-apps}
 MEDIA=$(conf_get MEDIA_DIR); MEDIA=${MEDIA:-$USER_HOME/Music}
 
 # ---------------------------------------------------------------------------------------------
-step "4/10  HUD project (idrive7-EVAHUD)"
-EVA_URL=https://github.com/PenguinDukeYDAuto/idrive7-EVAHUD.git
-EVA_REF=$(cat "$DIR/eva.ref")
-EGIT="git -c safe.directory=$EVA_DIR -C $EVA_DIR"
-if [ ! -d "$EVA_DIR/.git" ]; then git clone --quiet "$EVA_URL" "$EVA_DIR"; fi
-if [ "$($EGIT rev-parse HEAD)" != "$EVA_REF" ]; then
-    $EGIT cat-file -e "$EVA_REF^{commit}" 2>/dev/null || $EGIT fetch --quiet origin "$EVA_REF" || $EGIT fetch --quiet origin
-    $EGIT checkout --quiet -f "$EVA_REF"
-    echo "HUD project at $(echo "$EVA_REF" | cut -c1-7)"
-else
-    echo "HUD project already at $(echo "$EVA_REF" | cut -c1-7)"
-fi
-
-step "5/10  HUD fonts and layouts"
-FONTS=$EVA_DIR/tools/fonts-src; SUBDIR=$STATE/fonts
-mkdir -p "$FONTS" "$SUBDIR"
-BARLOW=https://raw.githubusercontent.com/jpt/barlow/main/fonts/ttf
-for f in BarlowCondensed-Bold BarlowCondensed-SemiBold BarlowSemiCondensed-SemiBold BarlowSemiCondensed-Medium Barlow-Medium; do
-    [ -s "$FONTS/$f.ttf" ] || curl -fsSL --retry 3 -o "$FONTS/$f.ttf" "$BARLOW/$f.ttf"
-done
-# your own MatissePro, if you have a licence: put it in /var/lib/carhud/fonts/ (or v1's /opt/carhud.old/fonts/)
-MATISSE_FILE=$(ls "$SUBDIR"/MatissePro-EB.otf /opt/carhud.old/fonts/MatissePro-EB.otf /boot/firmware/carhud-setup/fonts/MatissePro-EB.otf 2>/dev/null | head -n1 || true)
-if [ -n "$MATISSE_FILE" ]; then
-    cp -n "$MATISSE_FILE" "$SUBDIR/" 2>/dev/null || true
-    export MATISSE=$SUBDIR/MatissePro-EB.otf EVA_FONT_SCALES=""
-else
-    SUB=$SUBDIR/ShipporiMinchoB1-ExtraBold.ttf
-    [ -s "$SUB" ] || curl -fsSL --retry 3 -o "$SUB" https://raw.githubusercontent.com/google/fonts/main/ofl/shipporiminchob1/ShipporiMinchoB1-ExtraBold.ttf
-    # its glyphs run taller than MatissePro's: a few text sizes shrink to pass the layout checks
-    export MATISSE=$SUB EVA_FONT_SCALES="label=0.8,line=0.8,motto=0.9,word=0.9"
-fi
-BAKE_KEY="$EVA_REF $(basename "$MATISSE") $EVA_FONT_SCALES $(sha1sum "$DIR/tools/eva_bake.py" | cut -c1-12)"
-if changed fonts "$BAKE_KEY" || [ -z "$(ls -A "$EVA_DIR/apps/eva_hud/hud/fonts" 2>/dev/null)" ]; then
-    echo "baking with $(basename "$MATISSE") (a few minutes on a Pi 3)..."
-    python3 "$DIR/tools/eva_bake.py" "$EVA_DIR"
-    changed fonts "$BAKE_KEY" || true; remember fonts
-else
-    echo "fonts already baked"
-fi
-chown -R "$USER_NAME:$USER_NAME" "$EVA_DIR"
+step "4/9  Atlas (optional, yours to download)"
+ATLAS_DIR=$(conf_get ATLAS_DIR); ATLAS_DIR=${ATLAS_DIR:-$USER_HOME/Atlas}
+if [ -d "$ATLAS_DIR" ]; then echo "found $ATLAS_DIR"; else echo "not installed: see the README's Atlas section"; fi
 
 # ---------------------------------------------------------------------------------------------
-step "6/10  Commands"
+step "5/9  Commands"
 chown -R "$USER_NAME:$USER_NAME" "$DIR"
 chmod +x "$DIR/bin/carhud" "$DIR/system/carhud-screens" "$DIR/system/carhud-mode" "$DIR/system/carhud-update" "$DIR/system/carhud-wifi" "$DIR/system/carhud-audio" "$DIR/system/carhud-lcd"
 # v1 copied these in; v2 links them to this checkout so updates reach them
@@ -172,7 +134,7 @@ if grep -qE '^LCD_MODEL=.+' /etc/carhud.conf 2>/dev/null && ! command -v ffmpeg 
     apt-get install -y --no-install-recommends ffmpeg || echo "WARNING: no ffmpeg: the 3.5\" LCD stays blank (sudo apt install ffmpeg)"
 fi
 
-step "7/10  Desk apps, music folder, USB rules"
+step "6/9  Desk apps, music folder, USB rules"
 sudo -u "$USER_NAME" mkdir -p "$USER_APPS" "$MEDIA"
 if [ ! -e "$USER_APPS/README.txt" ]; then
     sudo -u "$USER_NAME" cp "$DIR/desk/template/README.txt" "$USER_APPS/README.txt"
@@ -185,7 +147,7 @@ EOF
 rm -f /etc/udev/rules.d/52-carplay-dongle.rules
 udevadm control --reload-rules || true
 
-step "8/10  Desktop session"
+step "7/9  Desktop session"
 OB=$USER_HOME/.config/openbox
 sudo -u "$USER_NAME" mkdir -p "$OB"
 cat > "$OB/autostart" <<'EOF'
@@ -200,7 +162,7 @@ EOF
 chown -R "$USER_NAME:$USER_NAME" "$USER_HOME/.config"
 
 # ---------------------------------------------------------------------------------------------
-step "9/10  Phone link: Bluetooth, Wi-Fi hotspot, certificate"
+step "8/9  Phone link: Bluetooth, Wi-Fi hotspot, certificate"
 PHONE_NAME=$(conf_get PHONE_NAME); PHONE_NAME=${PHONE_NAME:-CarHUD}
 # Bluetooth: a car audio device named CarHUD that stays on
 if [ -f /etc/bluetooth/main.conf ]; then
@@ -305,7 +267,7 @@ fi
 chown -R "$USER_NAME:$USER_NAME" "$TLS"; chmod 600 "$TLS"/*.key
 
 # ---------------------------------------------------------------------------------------------
-step "10/10  CarHUD service"
+step "9/9  CarHUD service"
 if systemctl list-unit-files evahud.service >/dev/null 2>&1 && [ -f /etc/systemd/system/evahud.service ]; then
     echo "replacing v1's evahud service"
     systemctl disable --now evahud >/dev/null 2>&1 || true
@@ -332,7 +294,7 @@ IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 cat <<EOF
 
 =====================================================================
- CarHUD $VERSION $( [ "$MODE" = update ] && echo updated || echo installed ).
+ RallyHUD $VERSION $( [ "$MODE" = update ] && echo updated || echo installed ).
 EOF
 if [ "$MODE" = install ]; then cat <<EOF
  Reboot to start the desktop and screens:   sudo reboot

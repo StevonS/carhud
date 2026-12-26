@@ -60,6 +60,8 @@
 </div>
 <script src="/js/carhud.js"></script>
 <script src="/js/navicon.js"></script>
+<script src="/js/pacenotes.js"></script>
+<script src="/js/rally.js"></script>
 <script src="/js/hudview.js"></script>
 <script>
 /* The phone as the HUD screen. Add it to the home screen: it opens straight into the HUD, full screen.
@@ -89,7 +91,7 @@
   /* the HUD itself */
   const view = new HudView($('#c'), { target: 'hud' });
   const link = connect({ target: 'hud', data: false, role: 'phone-screen' }, {
-    message: (m) => view.message(m), binary: (b) => view.binary(b),
+    message: (m) => view.message(m),
     open: () => body.classList.remove('lost'),
   });
   setInterval(() => {

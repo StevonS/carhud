@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Atlas</title>
+<link rel="stylesheet" href="/css/carhud.css">
+<style>
+  body { min-height: 100vh; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+  .state { font-size: 20px; font-weight: 600; } button.big { font-size: 18px; padding: 14px 20px; } ol { margin: 8px 0 0; padding-left: 22px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<section class="card">
+  <div class="row"><span class="state" id="state">--</span><span class="grow"></span><button class="big primary" id="go">Open Atlas</button></div>
+  <div class="note" id="msg">Opens only when parked. The HUD gives Atlas the OBD adapter and takes it back when you close Atlas.</div>
+</section>
+<section class="card" id="how">
+  <h2>Installing it</h2>
+  <ol>
+    <li>Atlas is free for personal use but closed source, so it can't be included here.</li>
+    <li>Get the <b>Linux arm64</b> download from motorsportsresearch.org (about 1.2 GB) and the VB WRX definitions.</li>
+    <li>Unpack it on the Pi: <code>mkdir -p ~/Atlas &amp;&amp; tar xzf Atlas_Linux_arm64.tar.gz -C ~/Atlas</code></li>
+    <li>It needs a Pi 4 or 5 with 4 GB of memory, and an OpenPort 2.0 or OBDLink EX adapter to flash. A plain ELM327 cable can only log.</li>
+  </ol>
+</section>
+<section class="card">
+  <h2>Before you flash</h2>
+  <ol>
+    <li>Put a battery charger on the car and power the Pi from the wall, not the car.</li>
+    <li>Engine off, ignition as Atlas asks. Don't touch the Pi until it's done.</li>
+    <li>Keep the stock ROM that Atlas reads first somewhere safe, off the Pi.</li>
+  </ol>
+</section>
+<script src="/js/carhud.js"></script>
+<script>
+(function () {
+  const { api, connect, $ } = CarHud;
+  function render(a) {
+    $('#state').textContent = a.running ? 'Atlas is open' : a.installed ? 'Atlas is ready' : 'Atlas isn\'t installed';
+    $('#go').disabled = a.running || !a.installed; $('#how').style.display = a.installed ? 'none' : '';
+  }
+  $('#go').onclick = async () => { const r = await api('/api/atlas/start', {}); if (r.error) $('#msg').textContent = r.error[0].toUpperCase() + r.error.slice(1) + '.'; };
+  connect({}, { message: (m) => { if (m.t === 'atlas') render(m); } });
+})();
+</script>
+</body>
+</html>

@@ -31,8 +31,6 @@
     const link = { open: false, rtt: null, build: null, ws: null, closedSince: Date.now() };
     let pingTimer = null, retry = 500;
 
-    /* displays acknowledge every picture, so the server never queues more than a few ahead */
-    function ack(ws) { if (opts.target) { try { ws.send('{"t":"ack"}'); } catch (e) { /* closing */ } } }
     function start() {
       const ws = new WebSocket(makeUrl());
       ws.binaryType = 'arraybuffer';
@@ -43,9 +41,8 @@
         handlers.open && handlers.open();
       };
       ws.onmessage = (ev) => {
-        if (typeof ev.data !== 'string') { handlers.binary && handlers.binary(ev.data); ack(ws); return; }
+        if (typeof ev.data !== 'string') { handlers.binary && handlers.binary(ev.data); return; }
         const m = JSON.parse(ev.data);
-        if (m.t === 'scene') ack(ws);
         if (m.t === 'pong') { link.rtt = Math.round(performance.now() - m.id); link.skew = m.server - Date.now(); return; }
         if (m.t === 'hello') {
           if (link.build && link.build !== m.build && opts.autoReload !== false) { location.reload(); return; }
@@ -79,9 +76,8 @@
     kids.flat().forEach((k) => e.append(k instanceof Node ? k : document.createTextNode(String(k))));
     return e;
   };
-  const DRIVE = [[null, 'Not sent'], [4, 'Comfort'], [1, 'Sport'], [2, 'Sport+'], [7, 'Eco Pro']];
   const SOURCE_NAMES = { auto: 'Auto', demo: 'Demo', manual: 'Manual', obd: 'OBD' };
   const num = (v) => (typeof v !== 'number' ? '--' : Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10);
 
-  window.CarHud = { api, connect, fmt, num, $, h, DRIVE, SOURCE_NAMES };
+  window.CarHud = { api, connect, fmt, num, $, h, SOURCE_NAMES };
 })();

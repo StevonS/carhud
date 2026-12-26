@@ -1,7 +1,7 @@
 /* control.js: the CarHUD control panel (/) */
 (function () {
   'use strict';
-  const { api, connect, fmt, $, h, DRIVE } = CarHud;
+  const { api, connect, fmt, $, h } = CarHud;
 
   const SIGNALS = [
     // key, label, min, max, step, unit, decimals
@@ -28,7 +28,7 @@
   };
   const SRC_NOTES = {
     auto: 'Auto: OBD when the adapter answers, else the phone\'s GPS while it shares, else Demo.',
-    demo: 'Demo: the HUD app\'s own 22 s loop (a drive, then each alert). It changes screens by itself; use Hold or Manual to stay on one.',
+    demo: 'Demo: a car driving a made-up road, with every kind of bend.',
     manual: 'Manual: the HUD shows exactly the values below and holds them until you change them.',
     obd: 'OBD: live values from the car through the USB adapter. Engine off reads as parked.',
     gps: 'GPS: speed and G from the phone app sharing its location. The gear shows 1 while moving (GPS can\'t tell the gear).',
@@ -42,7 +42,7 @@
   view.onError = (t) => addLog({ level: 'error', time: Date.now(), text: 'preview: ' + t });
   const prefs = (() => { try { return JSON.parse(localStorage.getItem('carhud.view') || '{}'); } catch (e) { return {}; } })();
   const savePrefs = () => { try { localStorage.setItem('carhud.view', JSON.stringify(prefs)); } catch (e) { /* private mode */ } };
-  [['oOutlines', 'outlines'], ['oBackdrop', 'backdrop'], ['oBmw', 'bmw']].forEach(([id, k]) => {
+  [['oBackdrop', 'backdrop']].forEach(([id, k]) => {
     const el = $('#' + id); el.checked = !!prefs[k]; view.set(k, el.checked);
     el.onchange = () => { view.set(k, el.checked); prefs[k] = el.checked; savePrefs(); };
   });
@@ -50,14 +50,12 @@
     const el = $('#' + id); el.checked = !!prefs[k]; stage.classList.toggle(k, el.checked);
     el.onchange = () => { stage.classList.toggle(k, el.checked); prefs[k] = el.checked; savePrefs(); };
   });
-  $('#target').value = prefs.target || 'hud'; view.setTarget($('#target').value);
   $('#fps').value = String(prefs.fps || 0);
-  $('#bShot').onclick = () => { const a = h('a', { href: view.screenshot(), download: 'carhud-' + view.opts.target + '-' + Date.now() + '.png' }); a.click(); };
+  $('#bShot').onclick = () => { const a = h('a', { href: view.screenshot(), download: 'rallyhud-' + Date.now() + '.png' }); a.click(); };
 
-  const pix = connect({ target: view.opts.target, data: false, fps: Number($('#fps').value) || 0 }, {
-    message: (m) => view.message(m), binary: (b) => view.binary(b),
+  const pix = connect({ target: 'hud', data: false, fps: Number($('#fps').value) || 0 }, {
+    message: (m) => view.message(m),
   });
-  $('#target').onchange = () => { prefs.target = $('#target').value; savePrefs(); view.setTarget(prefs.target); pix.reopen({ target: prefs.target }); };
   $('#fps').onchange = () => { prefs.fps = Number($('#fps').value); savePrefs(); pix.reopen({ fps: prefs.fps }); };
   setInterval(() => {
     const s = view.stats;
@@ -77,7 +75,6 @@
     if (m.t === 'state') { st = m; renderState(); }
     else if (m.t === 'values') { values = m; renderLive(); renderGear(); }
     else if (m.t === 'settings') { settings = m; renderSettings(); }
-    else if (m.t === 'status') $('#appStatus').textContent = m.s;
     else if (m.t === 'log') addLog(m);
     else if (m.t === 'obd') renderObd(m.snap);
     else if (m.t === 'stats') renderStreams(m);
@@ -137,15 +134,15 @@
     $('#ver').textContent = 'v' + st.version;
     document.querySelectorAll('#srcSeg button[data-s]').forEach((b) => b.classList.toggle('on', st.auto ? b.dataset.s === 'auto' : b.dataset.s === st.source));
     $('#srcNote').textContent = SRC_NOTES[st.auto ? 'auto' : st.source] + (st.auto ? ' Now: ' + st.source + '.' : '');
-    document.querySelectorAll('#driveSeg button').forEach((b) => b.classList.toggle('on', String(st.drive) === b.dataset.v));
     renderSignals();
   }
   document.querySelectorAll('#srcSeg button[data-s]').forEach((b) => { b.onclick = () => api('/api/source', { source: b.dataset.s }); });
   $('#bHold').onclick = () => api('/api/hold', {});
-  DRIVE.forEach(([v, name]) => $('#driveSeg').append(h('button', { 'data-v': String(v), onclick: () => api('/api/drive', { value: v }) }, name)));
+  $('#bSay').onclick = () => api('/api/rally/say', {});
+  $('#bTimer').onclick = () => api('/api/rally/timer/reset', {});
+  [['#bHot', 'hot'], ['#bHeat', 'heat']].forEach(([id, k]) => { $(id).onclick = () => { const on = !$(id).classList.contains('on'); api('/api/rally/demo', { [k]: on }); $(id).classList.toggle('on', on); }; });
   $('#bReload').onclick = () => api('/api/displays/reload', {});
   $('#bRestart').onclick = () => api('/api/app/restart', {});
-  $('#bRebuild').onclick = () => api('/api/app/restart', { rebuild: true });
   $('#bObdRe').onclick = () => api('/api/obd/reconnect', {});
   $('#bReset').onclick = () => api('/api/manual', { reset: true });
 
@@ -196,8 +193,10 @@
   /* ---------- HUD settings: the app's own settings page ---------- */
   function renderSettings() {
     const box = $('#settings');
+    const seg = $('#pageSeg'); seg.innerHTML = '';
+    settings.schema.find((s) => s.key === 'page').options.forEach(([id, name]) => seg.append(h('button', { class: settings.values.page === id ? 'on' : '', onclick: () => api('/api/rally/page', { page: id }) }, name)));
     box.innerHTML = ''; box.classList.remove('muted');
-    settings.schema.filter((s) => s.key !== 'demo').forEach((s) => {      // demo data is the Source buttons' job
+    settings.schema.filter((s) => s.key !== 'page').forEach((s) => {
       if (s.showWhen && !s.showWhen.some((w) => Object.keys(w).every((k) => settings.values[k] === w[k]))) return;
       let ctl;
       if (s.type === 'bool') {
