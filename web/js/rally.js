@@ -62,8 +62,10 @@
       if (night) return;
       if (!s.rpm) return;                                   // phone GPS only: it can't tell the gear or revs
       const gear = s.gear ? String(s.gear) : 'N';
-      this.g.strokeStyle = F; this.g.lineWidth = 3; this.g.strokeRect(34, 312, 76, 94);
-      this.text(gear, 72, 386, 82, Y, 'center');
+      if (s.gearbox !== 'cvt') {                            // a CVT's ratio slides, so rpm / speed can't give a gear
+        this.g.strokeStyle = F; this.g.lineWidth = 3; this.g.strokeRect(34, 312, 76, 94);
+        this.text(gear, 72, 386, 82, Y, 'center');
+      }
       this.text((s.rpm / 1000).toFixed(1), 236, 362, 54, W, 'right');
       this.text('× 1000 rpm', 236, 394, 24, D, 'right', 600);
     }

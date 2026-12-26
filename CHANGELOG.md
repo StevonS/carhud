@@ -1,5 +1,9 @@
 # Changelog
 
+## RallyHUD 1.0.1
+- Gearbox setting: CVT (the default) shows revs without a made-up gear; Manual shows the gear.
+- Setup guide: installs this version, CVT notes, using Android Auto on the same phone.
+
 ## RallyHUD 1.0.0
 - Split off from CarHUD 2.6.0. The rally HUD replaces the EVA app: Map, Co-driver, Engine, Timer, G-force and Night pages, speed on all.
 - Pace notes from the road's shape, with a route or without one, spoken in four recorded voices.

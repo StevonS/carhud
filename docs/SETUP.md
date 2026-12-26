@@ -1,4 +1,6 @@
-# CarHUD setup guide
+# RallyHUD setup guide
+
+The hardware, wiring and commands are the same as CarHUD's; the command is still `carhud`.
 
 This guide goes from a bare Raspberry Pi to a HUD that turns on with the car: parts, software, bench tests, building the relay board, wiring, installing it in the car and the first drive.
 
@@ -83,10 +85,10 @@ Soldering iron and solder · multimeter · wire stripper and crimper · heat gun
    ```
    ssh <you>@carhud.local
    ```
-3. Install CarHUD (20–40 minutes on a Pi 3):
+3. Install RallyHUD (20–40 minutes on a Pi 3):
    ```
    sudo apt-get install -y git
-   sudo git clone https://github.com/StevonS/carhud.git /opt/carhud
+   sudo git clone -b rally https://github.com/StevonS/carhud.git /opt/carhud
    sudo bash /opt/carhud/install.sh
    sudo reboot
    ```
@@ -281,7 +283,7 @@ Pick a bolt that goes into bare body metal near the fuse box or behind the dash.
    vcgencmd get_throttled
    ```
 4. With the engine running, run `carhud obd`. It should show live data.
-5. **Teach it your gears.** With a passenger running the command, drive through each gear, holding each one steady for 5–10 s above 15 km/h, then press Enter:
+5. **Manual gearbox only: teach it your gears** (a CVT has none to learn; leave *Gearbox* on CVT in the control panel). With a passenger running the command, drive through each gear, holding each one steady for 5–10 s above 15 km/h, then press Enter:
    ```
    carhud gears learn
    ```
@@ -296,6 +298,17 @@ Pick a bolt that goes into bare body metal near the fuse box or behind the dash.
 - **Key off** (once the shutdown service is out): the debug LCD counts down 10 seconds, the Pi shuts down, then the relay switches everything off. Turning the key back on during the countdown cancels it.
 - **Phone:** Bluetooth reconnects by itself. For GPS and navigation, join the CarHUD hotspot. It starts by itself if no known Wi-Fi is found within a minute of starting.
 - **Updates:** at home on your Wi-Fi, run `carhud update`.
+
+### Android Auto and the HUD on the same phone
+
+Wireless Android Auto uses the phone's Wi-Fi for the car's screen, so the phone can't also be on the Pi's hotspot. Then the HUD gets no GPS, route or page changes from it.
+
+1. Plug the phone into the car's front USB port. Android Auto then runs over the cable.
+2. If the phone still goes wireless, turn off **Wireless Android Auto** in the phone's Android Auto settings.
+3. Join the **CarHUD** Wi-Fi. If the phone warns that it has no internet, choose to stay connected.
+4. Open the phone app and tap **Share location**. Keep it on the phone's screen.
+
+The co-driver comes in through the car's AUX input, so you only hear it while the car's audio source is AUX, not while Android Auto is playing. To have both, use a small separate speaker on the Pi's sound card.
 
 ---
 

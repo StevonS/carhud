@@ -152,7 +152,7 @@ carhud update
 
 1. Plug a **USB ELM327** cable (FTDI- or CH340-based cables are the reliable ones) into the Pi and the car's OBD port, and turn the ignition on.
 2. With `HUD_SOURCE=auto` (the default), the HUD switches to the car by itself. The OBD panel or `carhud obd` shows what the car answers.
-3. **Teach it your gears** so the HUD shows the right one. OBD-II doesn't report gear, so CarHUD works it out from rpm ÷ speed. The most accurate way is to let it learn them (a passenger runs this, or start it before you set off):
+3. **On a CVT, skip this**: leave *Gearbox* on CVT in the HUD settings and no gear is shown. **With a manual, teach it your gears** so the HUD shows the right one. OBD-II doesn't report gear, so CarHUD works it out from rpm ÷ speed. The most accurate way is to let it learn them (a passenger runs this, or start it before you set off):
    ```
    carhud gears learn
    ```
