@@ -32,6 +32,15 @@ class Voice extends EventEmitter {
         clips.forEach(([s, n]) => { for (let i = 0; i < n; i++) out.writeInt16LE(Math.round(TABLE[v.data[s + i]] * g), (at + i) * 2); at += n + gap; });
         return { rate: v.rate, data: out };
     }
+    index(id) { const v = this._load(id); return { rate: v.rate, clips: v.clips }; }
+    /** the whole recording as a WAV file, for a phone that plays the calls itself */
+    wav(id) {
+        const v = this._load(id), n = v.data.length, b = Buffer.alloc(44 + n * 2);
+        b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+        b.writeUInt32LE(v.rate, 24); b.writeUInt32LE(v.rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40);
+        for (let i = 0; i < n; i++) b.writeInt16LE(TABLE[v.data[i]], 44 + i * 2);
+        return b;
+    }
     /** say it now; while something is being said, only the newest call waits (an urgent one cuts in) */
     say(id, phrases, volume) {
         const urgent = phrases[0] === 'triple caution';

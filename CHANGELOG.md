@@ -1,5 +1,8 @@
 # Changelog
 
+## RallyHUD 1.1.0
+- The phone can play the co-driver's calls, so they reach the car's speakers through Android Auto. The Pi takes over if the phone goes.
+
 ## RallyHUD 1.0.1
 - Gearbox setting: CVT (the default) shows revs without a made-up gear; Manual shows the gear.
 - Setup guide: installs this version, CVT notes, using Android Auto on the same phone.

@@ -140,7 +140,13 @@ rally.on('state', () => broadcastState());
 rally.on('settings', (s) => broadcast(Object.assign({ t: 'settings' }, s)));
 rally.on('frame', (m) => toDisplays(m));
 rally.on('road', (m) => toDisplays(m, true));
-rally.on('call', (say) => { voice.say(rally.set.voiceId, say, rally.set.voiceVolume); broadcast({ t: 'call', say }); });
+/** the co-driver speaks: on the phone that offered to (its sound goes to the car through Android Auto), else on the Pi */
+function speak(say) {
+    const phones = Array.from(dataClients).filter((c) => c.speaks);
+    phones.forEach((c) => c.send({ t: 'call', say, voice: rally.set.voiceId, volume: rally.set.voiceVolume }));
+    if (!phones.length) voice.say(rally.set.voiceId, say, rally.set.voiceVolume);
+}
+rally.on('call', speak);
 voice.on('log', log);
 atlas.on('log', log);
 atlas.on('change', () => broadcast(Object.assign({ t: 'atlas' }, atlas.state())));
@@ -392,7 +398,7 @@ const routes = {
     'POST /api/setting': async (req, res) => {
         const b = await body(req);
         try { rally.setSetting(b.key, b.value); } catch (e) { return json(res, 400, { error: e.message }); }
-        if (b.key === 'voiceId' || b.key === 'voiceVolume') voice.say(rally.set.voiceId, ['three left', 'into two right', '200'], rally.set.voiceVolume);
+        if (b.key === 'voiceId' || b.key === 'voiceVolume') speak(['three left', 'into two right', '200']);
         log('info', 'setting ' + b.key + ' = ' + JSON.stringify(b.value));
         json(res, 200, { ok: true });
     },
@@ -401,7 +407,7 @@ const routes = {
     'GET /api/rally': (req, res) => json(res, 200, Object.assign(rally.frame(rally._where(Date.now(), rally.values.speed || 0)), { pages: PAGES, voices: rally.voices, settings: rally.set, road: rally.sent && rally.roadMsg.road })),
     'POST /api/rally/page': async (req, res) => { const b = await body(req); try { if (b.page) rally.setSetting('page', b.page); else rally.turnPage(b.by === -1 ? -1 : 1); json(res, 200, { page: rally.set.page }); } catch (e) { json(res, 400, { error: e.message }); } },
     'POST /api/rally/timer/reset': (req, res) => { rally.resetTimer(); json(res, 200, {}); },
-    'POST /api/rally/say': (req, res) => { voice.say(rally.set.voiceId, ['three left', 'into two right', '200'], rally.set.voiceVolume); json(res, 200, {}); },
+    'POST /api/rally/say': (req, res) => { speak(['three left', 'into two right', '200']); json(res, 200, {}); },
     'POST /api/rally/demo': async (req, res) => { const b = await body(req); if (b.hot !== undefined) rally.demo.hot = !!b.hot; if (b.heat !== undefined) rally.demo.heat = !!b.heat; json(res, 200, { hot: rally.demo.hot, heat: rally.demo.heat }); },
     /* roads around the car, downloaded by the phone, for notes without a route */
     'POST /api/phone/roads': async (req, res) => { const b = await body(req); try { const n = rally.setRoads(b.roads); log('info', 'map: ' + n + ' roads around the car'); json(res, 200, { roads: n }); } catch (e) { json(res, 400, { error: e.message }); } },
@@ -574,6 +580,12 @@ const handler = async (req, res) => {
             res.setHeader('content-disposition', 'attachment; filename="carhud-ca.crt"');
             return fs.readFile(path.join(cfg.PHONE_TLS_DIR, 'ca.crt'), (e, b) => { if (e) { res.writeHead(404); return res.end('no certificate yet: run the installer'); } res.writeHead(200, { 'content-type': 'application/x-x509-ca-cert' }); res.end(b); });
         }
+        const vm = /^\/voices\/([a-z0-9_-]+)\.(json|wav)$/.exec(url);
+        if (vm && rally.voices.some((v) => v.id === vm[1])) {
+            const b = vm[2] === 'wav' ? voice.wav(vm[1]) : JSON.stringify(voice.index(vm[1]));
+            res.writeHead(200, { 'content-type': vm[2] === 'wav' ? 'audio/wav' : 'application/json', 'content-length': Buffer.byteLength(b), 'cache-control': 'max-age=86400' });
+            return res.end(b);
+        }
         if (url === '/desk' ) { res.writeHead(302, { location: '/desk/' }); return res.end(); }
         if (url === '/desk/') return sendFile(req, res, path.join(ROOT, 'desk', 'index.html'));
         const pick = (prefix, base) => url.startsWith(prefix) && safeJoin(base, url.slice(prefix.length));
@@ -610,9 +622,10 @@ const onWs = (c, req) => {
         if (!m) return;
         if (m.t === 'ping') c.send({ t: 'pong', id: m.id, server: Date.now() });
         else if (m.t === 'gps') phone.fix(m);
+        else if (m.t === 'speaks') { c.speaks = !!m.on; voice.stop(); log('info', 'voice: ' + (m.on ? 'played by the phone' : 'back on the Pi')); }
     });
     dataClients.add(c);
-    c.on('close', () => { dataClients.delete(c); displays.delete(c); });
+    c.on('close', () => { if (c.speaks) log('info', 'voice: phone gone, back on the Pi'); dataClients.delete(c); displays.delete(c); });
     if (c.wantsData) {
         c.send(Object.assign({ t: 'atlas' }, atlas.state()));
         c.send({ t: 'obd', snap: obd.snapshot() });

@@ -67,6 +67,8 @@
 <section class="card">
   <h2>Co-driver</h2>
   <div class="row2"><button id="voiceOn">Voice on</button><button id="hear">Hear it</button></div>
+  <button id="speak" class="wide share" style="margin-top:8px">Play calls on this phone</button>
+  <div class="note" id="speakNote">For Android Auto: the phone's sound goes to the car's speakers. Turn it on each time you open this page.</div>
   <label class="fld">Voice <select id="voiceId"></select></label>
   <label class="fld">Volume <select id="voiceVolume"></select></label>
   <label class="fld">Calls come <select id="timing"></select></label>
@@ -114,6 +116,8 @@
 (function () {
   const { api, connect, $, h } = CarHud;
   let cfg = { geocoder: 'https://nominatim.openstreetmap.org', router: 'https://router.project-osrm.org' };
+  let speaks = false, actx = null, playingUntil = 0, nodes = [];
+  const bank = {};
   let watchId = null, lastFix = null, wake = null, nav = null, rerouteAt = 0;
 
   if (!window.isSecureContext) {
@@ -126,11 +130,12 @@
   api('/api/phone/config').then((c) => { Object.assign(cfg, c); });
 
   const link = connect({}, {
-    open: () => { roadsAt = null; loadSaved(); $('#link').className = 'pill ok'; $('#link').textContent = 'connected'; },
+    open: () => { if (speaks) tellSpeaks(); roadsAt = null; loadSaved(); $('#link').className = 'pill ok'; $('#link').textContent = 'connected'; },
     close: () => { $('#link').className = 'pill bad'; $('#link').textContent = 'no connection to the Pi'; },
     message: (m) => {
       if (m.t === 'state') $('#hudSrc').textContent = 'HUD: ' + m.source;
       if (m.t === 'settings') renderSettings(m);
+      if (m.t === 'call') playCall(m);
       if (m.t === 'nav') { nav = m; renderNav(); }
       if (m.t === 'pair' || m.t === 'pair-done') CarHudPair.handle(m);
       if (m.t === 'phone') {
@@ -190,6 +195,36 @@
       (s.options || s.steps.map((x) => [x, x + '%'])).forEach(([id, n]) => { const o = h('option', { value: id }, n); o.selected = v[k] === id; box.append(o); });
       box.onchange = () => setting(k, s.steps ? Number(box.value) : box.value);
     });
+  }
+
+  /* ---------- the co-driver on this phone: its sound reaches the car's speakers through Android Auto ---------- */
+  const tellSpeaks = () => { if (link.open) link.ws.send(JSON.stringify({ t: 'speaks', on: speaks })); };
+  async function loadVoice(id) {
+    if (!bank[id]) { const [i, w] = await Promise.all([fetch('/voices/' + id + '.json').then((r) => r.json()), fetch('/voices/' + id + '.wav').then((r) => r.arrayBuffer())]); bank[id] = { i, w: await actx.decodeAudioData(w) }; }
+    return bank[id];
+  }
+  function renderSpeaks(text) { $('#speak').classList.toggle('on', speaks); $('#speak').textContent = speaks ? 'Calls play on this phone - tap to stop' : 'Play calls on this phone'; if (text) $('#speakNote').textContent = text; }
+  $('#speak').onclick = async () => {
+    if (speaks) { speaks = false; tellSpeaks(); renderSpeaks('Calls play from the Pi again.'); return; }
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    try {
+      await actx.resume(); $('#speakNote').textContent = 'Loading the voice...';
+      await loadVoice($('#voiceId').value);
+      speaks = true; tellSpeaks(); renderSpeaks('Keep this page open. Tap "Hear it" to check the sound comes from the car.');
+    } catch (e) { renderSpeaks('Couldn\'t load the voice (' + e.message + '). The Pi keeps playing the calls.'); }
+  };
+  async function playCall(m) {
+    if (!speaks) return;
+    if (actx.state !== 'running') { try { await actx.resume(); } catch (e) { /* below */ } }
+    if (actx.state !== 'running') { speaks = false; tellSpeaks(); renderSpeaks('The phone stopped the sound, so the Pi plays the calls. Tap to turn it back on.'); return; }
+    const asked = Date.now(), v = await loadVoice(m.voice).catch(() => null);
+    if (!v || Date.now() - asked > 1500) return;             // too late to be useful
+    if (m.say[0] === 'triple caution') { nodes.forEach((n) => { try { n.stop(); } catch (e) { /* done */ } }); playingUntil = 0; }
+    if (playingUntil - actx.currentTime > 1.5) return;
+    let t = Math.max(actx.currentTime + 0.03, playingUntil);
+    const gain = actx.createGain(); gain.gain.value = m.volume / 100; gain.connect(actx.destination);
+    m.say.forEach((p) => { const c = v.i.clips[p]; if (!c) return; const n = actx.createBufferSource(); n.buffer = v.w; n.connect(gain); n.start(t, c[0] / v.i.rate, c[1] / v.i.rate); nodes.push(n); t += c[1] / v.i.rate + 0.07; });
+    nodes = nodes.slice(-12); playingUntil = t;
   }
 
   /* ---------- the roads around you, for notes without a route (OpenStreetMap, over the phone's mobile data) ---------- */

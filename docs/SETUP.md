@@ -307,8 +307,9 @@ Wireless Android Auto uses the phone's Wi-Fi for the car's screen, so the phone 
 2. If the phone still goes wireless, turn off **Wireless Android Auto** in the phone's Android Auto settings.
 3. Join the **CarHUD** Wi-Fi. If the phone warns that it has no internet, choose to stay connected.
 4. Open the phone app and tap **Share location**. Keep it on the phone's screen.
+5. To hear the co-driver through the car's speakers, tap **Play calls on this phone** in the phone app, then **Hear it**. The calls then go phone → Android Auto → car. If the phone disconnects, the Pi plays them on its own sound output instead. Turn this on again each time you open the page.
 
-The co-driver comes in through the car's AUX input, so you only hear it while the car's audio source is AUX, not while Android Auto is playing. To have both, use a small separate speaker on the Pi's sound card.
+Depending on the phone, a call may lower or pause your music.
 
 ---
 
