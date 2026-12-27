@@ -97,7 +97,8 @@ public class Tunnel {
             try { while (true) { byte[] b = q.take(); if (b.length == 0) break; to.write(b); to.flush(); } } catch (IOException e) { /* the page went */ } catch (InterruptedException e) { /* same */ }
             try { end.close(); } catch (IOException e) { /* closed */ }
         } }; t.setDaemon(true); t.start();
-        try { byte[] b = new byte[PIECE]; for (int n; (n = from.read(b)) > 0; ) frame(id, DATA, b, 0, n); } catch (IOException e) { /* closed */ }
+        // like a map in send(): let what's on its way arrive before sending much more, so positions still get through
+        try { byte[] b = new byte[PIECE]; int sent = 0; for (int n; (n = from.read(b)) > 0; ) { frame(id, DATA, b, 0, n); sent += n; if (sent > STEP) { ping(20000); sent = 0; } } } catch (IOException e) { /* closed */ } catch (InterruptedException e) { /* never */ }
         synchronized (pipes) { pipes.remove(id); } q.add(NOTHING);
         frame(id, CLOSE, NOTHING, 0, 0);
     }

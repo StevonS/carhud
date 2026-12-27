@@ -63,7 +63,10 @@ class Rally extends EventEmitter {
         if (this.timer) return;
         this.lastTick = Date.now(); this.n = 0;
         this._pick();
-        this.timer = setInterval(() => this._tick(), 33);
+        this.timer = setInterval(() => {
+            // a mistake in here must not take the connection, the trip and the directions down with it
+            try { this._tick(); } catch (e) { if (Date.now() - (this.slipped || 0) > 10000) { this.slipped = Date.now(); this.emit('log', 'error', 'HUD: ' + String(e.stack).split('\n').slice(0, 3).join(' ')); } }
+        }, 33);
         this.state = 'running'; this.emit('state', this.state); this.emit('settings', this.settings);
         this.emit('log', 'info', 'rally HUD started, ' + this.voices.length + ' co-driver voices');
     }
@@ -128,16 +131,18 @@ class Rally extends EventEmitter {
                 .map((x) => ({ at: x.at * total, dir: /left/.test(x.s.modifier) ? -1 : /right/.test(x.s.modifier) ? 1 : 0, name: x.s.name || '' }))
                 .filter((x) => x.dir);
             this.route = { line, k: total, notes: Pacenotes.read(pts, turns), sides: [], start: c[0], routed: true, id: ++this.roadId };
+            if (nav.progress) this.fixPos = this._along();        // where the car is on it, now: the next position is up to a second away
         }
         this._pick();
     }
 
+    _along() { const n = this.phone.nav; return (n.doneExact === undefined ? n.progress.done : n.doneExact) * this.route.k; }
     _gps(g) {
         this.fixAt = Date.now(); this.gps = g;
         if (g.heading !== null && (g.speed === null || g.speed > 6)) this.heading = g.heading;
         this._keepSpot(g);
         const nav = this.phone.nav, pr = nav.progress;
-        if (this.route && pr && !pr.offRoute && !this.google()) { this.fixPos = (nav.doneExact === undefined ? pr.done : nav.doneExact) * this.route.k; this.free = null; }
+        if (this.route && pr && !pr.offRoute && !this.google()) { this.fixPos = this._along(); this.free = null; }
         else {
             const a = this.roads.fix({ lat: g.lat, lon: g.lon, heading: this.heading === undefined ? null : this.heading, speed: g.speed }, this.gmaps.active() ? this.gmaps.hint() : null);
             if (!a) this.free = null;
@@ -162,7 +167,7 @@ class Rally extends EventEmitter {
     _where(now, speed) {
         if (this.mode === 'demo') return this.demo.at;
         const age = (now - this.fixAt) / 1000;
-        if (!this.road || age > 4) return null;                                     // no fresh position: no notes, rather than old ones
+        if (!this.road || age > 4 || !isFinite(this.fixPos)) return null;                                     // no fresh position: no notes, rather than old ones
         return Math.min(this.road.line.length, this.fixPos + speed / 3.6 * Math.min(age, 2));       // GPS comes once a second: move on at the car's speed in between
     }
 

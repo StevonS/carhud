@@ -23,8 +23,8 @@ public class HudClientTest {
     static volatile boolean frozen; static volatile int rate = 30000;
     static Socket slowly(final int port) throws Exception {
         final ServerSocket d = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")); final Socket me = new Socket("127.0.0.1", d.getLocalPort()), him = d.accept(), pi = new Socket("127.0.0.1", port); him.setReceiveBufferSize(4096);
-        for (int k = 0; k < 2; k++) { final Socket a = k == 0 ? him : pi, b = k == 0 ? pi : him; final java.util.concurrent.LinkedBlockingQueue<byte[]> q = new java.util.concurrent.LinkedBlockingQueue<byte[]>();
-            Thread r = new Thread() { public void run() { try { byte[] x = new byte[2048]; for (int n; (n = a.getInputStream().read(x)) > 0; ) q.add(java.util.Arrays.copyOf(x, n)); } catch (java.io.IOException e) { } q.add(new byte[0]); } }; r.setDaemon(true); r.start();
+        for (int k = 0; k < 2; k++) { final Socket a = k == 0 ? him : pi, b = k == 0 ? pi : him; final java.util.concurrent.LinkedBlockingQueue<byte[]> q = k == 0 ? new java.util.concurrent.LinkedBlockingQueue<byte[]>() : new java.util.concurrent.LinkedBlockingQueue<byte[]>(25);      // the Pi's side takes 50 KB and then makes it wait
+            Thread r = new Thread() { public void run() { try { byte[] x = new byte[2048]; for (int n; (n = a.getInputStream().read(x)) > 0; ) q.put(java.util.Arrays.copyOf(x, n)); q.put(new byte[0]); } catch (Exception e) { } } }; r.setDaemon(true); r.start();
             Thread w = new Thread() { public void run() { try { for (byte[] x; (x = q.take()).length > 0; ) { Thread.sleep(x.length * 1000L / rate); while (frozen) Thread.sleep(50); b.getOutputStream().write(x); } b.close(); } catch (Exception e) { } } }; w.setDaemon(true); w.start(); }
         return me;
     }
@@ -43,14 +43,15 @@ public class HudClientTest {
         s = new Socket("127.0.0.1", port); c.tunnel = new ca.rallyhud.remote.Tunnel(s.getInputStream(), s.getOutputStream(), s); c.refresh(no); check(true, "and a new one works");
     }
     /** java HudClientTest door PORT TUNNELPORT   opens the phone page's door, as PageActivity does, for a browser to try */
-    static void door(int port, int tunnel) throws Exception {
-        final Socket s = new Socket("127.0.0.1", tunnel); final ca.rallyhud.remote.Tunnel t = new ca.rallyhud.remote.Tunnel(s.getInputStream(), s.getOutputStream(), s);
+    static void door(int port, int tunnel, int speed) throws Exception {
+        rate = speed; final Socket s = speed > 0 ? slowly(tunnel) : new Socket("127.0.0.1", tunnel); final ca.rallyhud.remote.Tunnel t = new ca.rallyhud.remote.Tunnel(s.getInputStream(), s.getOutputStream(), s);
+        if (speed > 0) { final HudClient c = new HudClient("127.0.0.1:1"); c.tunnel = t; new Thread() { public void run() { int bad = 0, n = 0; long worst = 0; try { while (t.alive()) { long at = System.currentTimeMillis(); try { c.gps(null, "{\"app\":true,\"lat\":43.36,\"lon\":-80.31,\"speed\":14,\"heading\":0}"); } catch (java.io.IOException e) { bad++; } n++; worst = Math.max(worst, System.currentTimeMillis() - at); System.out.println("positions " + n + ", lost " + bad + ", slowest " + worst + " ms"); Thread.sleep(1000); } System.out.println("line gone: " + t.why); } catch (InterruptedException e) { } } }.start(); }
         ServerSocket d = new ServerSocket(port, 20, InetAddress.getByName("127.0.0.1"));
         while (true) { final Socket v = d.accept(); new Thread() { public void run() { try { t.pipe(v.getInputStream(), v.getOutputStream(), v); v.close(); } catch (java.io.IOException e) { } } }.start(); }
     }
     static void check(boolean ok, String what) { if (!ok) throw new RuntimeException("FAILED: " + what); System.out.println("ok  " + what); }
     public static void main(String[] a) throws Exception {
-        if (a[0].equals("door")) { door(Integer.parseInt(a[1]), Integer.parseInt(a[2])); return; }
+        if (a[0].equals("door")) { door(Integer.parseInt(a[1]), Integer.parseInt(a[2]), a.length > 3 ? Integer.parseInt(a[3]) : 0); return; }
         if (a[0].equals("trip")) { Socket s = new Socket("127.0.0.1", Integer.parseInt(a[1])); HudClient c = new HudClient("127.0.0.1:1"); c.tunnel = new ca.rallyhud.remote.Tunnel(s.getInputStream(), s.getOutputStream(), s); System.out.println(c.trip(null)); return; }      // the grades, as the phone gets them
         if (a[0].equals("rough")) { rough(Integer.parseInt(a[1])); return; }
         HudClient c = new HudClient("127.0.0.1:1", a[0]);

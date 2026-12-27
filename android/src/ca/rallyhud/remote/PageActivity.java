@@ -18,7 +18,7 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 
-/** The HUD's phone page (routes, saved routes, voice), with every byte going over Bluetooth. It only runs while it's on the screen. */
+/** The HUD's phone page (routes, saved routes, voice), with every byte going over Bluetooth, or Wi-Fi when that's down. It only runs while it's on the screen. */
 public class PageActivity extends Activity {
     private WebView web;
     private ServerSocket door;
@@ -74,10 +74,25 @@ public class PageActivity extends Activity {
         try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (ActivityNotFoundException e) { /* nothing opens it */ }
         return true;
     }
-    private void go() { if (Hud.get(this).overBluetooth()) web.loadUrl("http://127.0.0.1:" + door.getLocalPort() + (getIntent().hasExtra("page") ? getIntent().getStringExtra("page") : "/phone/?app=1")); else sorry(); }
+    private boolean sorry;
+    /** opens the page once the Pi can be reached, over Bluetooth or else over Wi-Fi: the same two ways the home screen has */
+    private void go() {
+        final Hud hud = Hud.get(this);
+        new Thread("find") { @Override public void run() {
+            boolean ok = hud.overBluetooth();
+            if (!ok) { Socket s = hud.overWifi(); ok = s != null; if (ok) try { s.close(); } catch (IOException e) { /* closed */ } }
+            final boolean there = ok;
+            runOnUiThread(new Runnable() { @Override public void run() {
+                if (isDestroyed() || door == null || door.isClosed()) return;
+                if (!there) { sorry(); return; }
+                sorry = false; web.loadUrl("http://127.0.0.1:" + door.getLocalPort() + (getIntent().hasExtra("page") ? getIntent().getStringExtra("page") : "/phone/?app=1"));
+            } });
+        } }.start();
+    }
     private void sorry() {
-        web.loadDataWithBaseURL(null, "<meta name=viewport content='width=device-width'><body style='background:#14202b;color:#f3f6f8;font:17px/1.5 sans-serif;margin:0;padding:18px 20px'><a href='rallyhud:back' style='color:#a9b7c2;text-decoration:none;display:inline-block;padding:12px 0'>Back</a><h2 style='font-size:26px;line-height:1.2;margin:14px 0 10px'>The HUD isn't connected</h2><p style='color:#a9b7c2;margin:0 0 12px'>This page comes from the Pi over Bluetooth, so the car has to be on. It opens by itself once it's connected.</p><p style='color:#a9b7c2;margin:0'>" + android.text.Html.escapeHtml(Hud.get(this).bluetooth.state) + "</p>", "text/html", "utf-8", null);
-        web.postDelayed(new Runnable() { @Override public void run() { if (door == null || door.isClosed()) return; if (Hud.get(PageActivity.this).overBluetooth()) go(); else web.postDelayed(this, 2000); } }, 2000);
+        if (!sorry) web.loadDataWithBaseURL(null, "<meta name=viewport content='width=device-width'><body style='background:#14202b;color:#f3f6f8;font:17px/1.5 sans-serif;margin:0;padding:18px 20px'><a href='rallyhud:back' style='color:#a9b7c2;text-decoration:none;display:inline-block;padding:12px 0'>Back</a><h2 style='font-size:26px;line-height:1.2;margin:14px 0 10px'>The HUD isn't connected</h2><p style='color:#a9b7c2;margin:0 0 12px'>This page comes from the Pi, so the car has to be on. It opens by itself once it's connected.</p><p style='color:#a9b7c2;margin:0'>" + android.text.Html.escapeHtml(Hud.get(this).bluetooth.state) + "</p>", "text/html", "utf-8", null);
+        sorry = true;
+        web.postDelayed(new Runnable() { @Override public void run() { if (door != null && !door.isClosed()) go(); } }, 2000);
     }
     private void open(final ServerSocket d) {
         final Hud hud = Hud.get(this);
@@ -85,12 +100,22 @@ public class PageActivity extends Activity {
             while (!d.isClosed()) try {
                 final Socket s = d.accept(); s.setTcpNoDelay(true);
                 new Thread("visitor") { @Override public void run() {
-                    try { Tunnel t = hud.client.tunnel; if (t == null) throw new IOException("no Bluetooth"); t.pipe(s.getInputStream(), s.getOutputStream(), s); } catch (IOException e) { /* closed below */ }
+                    try {
+                        Tunnel t = hud.client.tunnel;
+                        if (t != null && t.alive()) t.pipe(s.getInputStream(), s.getOutputStream(), s);
+                        else { Socket w = hud.overWifi(); if (w != null) relay(s, w); }
+                    } catch (IOException e) { /* closed below */ }
                     try { s.close(); } catch (IOException e) { /* closed */ }
                 } }.start();
             } catch (IOException e) { /* closed */ }
         } }.start();
     }
+    /** passes everything on, both ways, until one side ends it */
+    private static void relay(final Socket a, final Socket b) throws IOException {
+        Thread back = new Thread("back") { @Override public void run() { try { copy(b, a); } catch (IOException e) { /* closed */ } try { a.close(); } catch (IOException e) { /* closed */ } } }; back.setDaemon(true); back.start();
+        try { copy(a, b); } finally { b.close(); }
+    }
+    private static void copy(Socket a, Socket b) throws IOException { byte[] x = new byte[8192]; for (int n; (n = a.getInputStream().read(x)) > 0; ) b.getOutputStream().write(x, 0, n); }
     @Override protected void onActivityResult(int code, int result, Intent i) {
         if (files == null) return;
         files.onReceiveValue(result == RESULT_OK && i != null && i.getData() != null ? new Uri[] { i.getData() } : null); files = null;

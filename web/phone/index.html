@@ -138,9 +138,10 @@
   }
   api('/api/phone/config').then((c) => { Object.assign(cfg, c); $('#ver').textContent = 'RallyHUD ' + c.version; $('#apk').textContent = $('#apk').textContent.replace('Android app', 'Android app ' + c.appVersion); });
 
-  const link = connect({}, {
-    open: () => { if (speaks) tellSpeaks(); roadsAt = null; loadSaved(); $('#link').className = 'pill ok'; $('#link').textContent = 'Connected'; },
-    close: () => { $('#link').className = 'pill bad'; $('#link').textContent = 'no connection to the Pi'; },
+  let lost = null;
+  const link = connect({ role: 'phone', data: false, autoReload: !APP }, {      // in the app it opens fresh every time, and a route may be waiting
+    open: () => { if (speaks) tellSpeaks(); roadsAt = null; loadSaved(); clearTimeout(lost); lost = null; $('#link').className = 'pill ok'; $('#link').textContent = 'Connected'; },
+    close: () => { $('#link').className = 'pill'; $('#link').textContent = 'Reconnecting'; clearTimeout(lost); lost = setTimeout(() => { $('#link').className = 'pill bad'; $('#link').textContent = 'No connection to the Pi'; }, 15000); },
     message: (m) => {
       if (m.t === 'state') $('#hudSrc').textContent = 'HUD: ' + m.source;
       if (m.t === 'settings') renderSettings(m);
@@ -311,12 +312,28 @@
   }
 
   /* ---------- routes: the phone asks OSRM, the Pi follows ---------- */
+  /** hands the route to the Pi; a dropped line gets a few chances to come back */
+  let handing = 0;
+  async function hand(route) {
+    const me = ++handing;
+    for (let n = 0; me === handing; n++) {
+      let a = null; try { a = await api('/api/phone/route', { route }, 20000); } catch (e) { /* the line: again below */ }
+      if (me !== handing) return false;
+      if (a && a.ok) return true;
+      if (a && a.error) { $('#navNote').textContent = 'The Pi didn\'t take the route (' + a.error + ').'; return false; }
+      if (n === 9) { $('#navNote').textContent = 'The route is ready, but the Pi can\'t be reached. Check the connection, then tap the destination again.'; return false; }
+      $('#navNote').textContent = 'The route is ready. Waiting for the Pi...';
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    return false;
+  }
   async function go(dest) {
     if (!lastFix) { $('#navNote').textContent = APP ? 'No location yet: turn on Share location in the app and give it a moment by a window.' : 'Share your location first, so the route can start where you are.'; return; }
     const i = recent.findIndex((r) => r.name === dest.name); if (i >= 0) recent.splice(i, 1);
     recent.unshift(dest); recent.length = Math.min(recent.length, 10);
     try { localStorage.setItem('carhud.recent', JSON.stringify(recent)); } catch (e) { /* private */ }
-    $('#navNote').textContent = 'Finding a route...';
+    $('#navNote').textContent = 'Finding a route...'; const mine = ++handing;
+    let route, note = '';
     try {
       const url = cfg.router + '/route/v1/driving/' + lastFix.lon + ',' + lastFix.lat + ';' + dest.lon + ',' + dest.lat + '?overview=full&geometries=geojson&steps=true';
       const r = await (await fetch(url)).json();
@@ -328,15 +345,17 @@
         st.text = NavIcon.text(st);
         return st;
       });
-      await api('/api/phone/route', { route: { dest: { name: dest.name.split(',')[0], lat: dest.lat, lon: dest.lon }, coords: rt.geometry.coordinates, distance: rt.distance, duration: rt.duration, steps } });
-      $('#navNote').textContent = ''; $('#results').innerHTML = ''; $('#q').value = ''; showRecent();
-      rerouteAt = Date.now();
+      route = { dest: { name: dest.name.split(',')[0], lat: dest.lat, lon: dest.lon }, coords: rt.geometry.coordinates, distance: rt.distance, duration: rt.duration, steps };
     } catch (e) {
       // no route service: head straight for it, the Pi still shows distance
-      $('#navNote').textContent = 'Route service unreachable (' + e.message + '): showing the straight line.';
-      await api('/api/phone/route', { route: { dest: { name: dest.name.split(',')[0], lat: dest.lat, lon: dest.lon }, coords: [[lastFix.lon, lastFix.lat], [dest.lon, dest.lat]],
-        steps: [{ type: 'arrive', modifier: '', name: dest.name.split(',')[0], location: [dest.lon, dest.lat], text: 'Head to ' + dest.name.split(',')[0] }] } });
+      note = 'Couldn\'t get a route (' + e.message + '): showing the straight line. It needs the phone\'s mobile data.';
+      route = { dest: { name: dest.name.split(',')[0], lat: dest.lat, lon: dest.lon }, coords: [[lastFix.lon, lastFix.lat], [dest.lon, dest.lat]],
+        steps: [{ type: 'arrive', modifier: '', name: dest.name.split(',')[0], location: [dest.lon, dest.lat], text: 'Head to ' + dest.name.split(',')[0] }] };
     }
+    if (mine !== handing) return;                            // another destination was tapped meanwhile
+    if (!note) $('#navNote').textContent = 'Sending the route to the HUD...';
+    if (await hand(route)) { $('#navNote').textContent = note; $('#results').innerHTML = ''; $('#q').value = ''; showRecent(); }
+    rerouteAt = Date.now();
   }
   $('#end').onclick = () => api('/api/phone/route/clear', {});
   $('#again').onclick = () => { if (recent[0]) go(recent[0]); };

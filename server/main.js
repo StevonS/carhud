@@ -41,7 +41,8 @@ function log(level, text) {
     (level === 'error' ? console.error : console.log)(new Date().toTimeString().slice(0, 8) + ' ' + level.padEnd(5) + ' ' + text);
     dataClients.forEach((c) => c.wantsLog && c.send(e));
 }
-function broadcast(obj, filter) { const s = JSON.stringify(obj); dataClients.forEach((c) => (!filter || filter(c)) && c.send(s)); }
+const OFTEN = new Set(['values', 'stats', 'phone', 'nav']);      // the next one is about to come: a slow line (Bluetooth) skips these, so it never falls behind
+function broadcast(obj, filter) { const s = JSON.stringify(obj); dataClients.forEach((c) => (!filter || filter(c)) && !(OFTEN.has(obj.t) && c.buffered > 20000) && c.send(s)); }
 
 /* ---------- version ---------- */
 function gitHead(dir) {
@@ -114,6 +115,7 @@ let lastGpsPush = 0, lastNavSent = '';
 phone.on('log', log);
 phone.on('change', (ps) => {
     broadcast({ t: 'phone', phone: ps }, (c) => c.wantsData);
+    broadcast({ t: 'phone', phone: Object.assign({}, ps, { notifications: undefined, nav: undefined }) }, (c) => c.role === 'phone');
     const nav = navMsg();
     const key = JSON.stringify(nav);
     if (key !== lastNavSent) { lastNavSent = key; broadcast(nav); }
@@ -320,9 +322,12 @@ function packed(req, res, obj) {
 }
 function body(req) {
     return new Promise((resolve) => {
-        let s = '';
-        req.on('data', (d) => { s += d; if (s.length > 2e7) req.destroy(); });
-        req.on('end', () => { try { resolve(JSON.parse(s || '{}')); } catch (e) { resolve({}); } });
+        const parts = []; let n = 0;
+        req.on('data', (d) => { parts.push(d); n += d.length; if (n > 2e7) req.destroy(); });
+        req.on('end', () => {
+            const b = Buffer.concat(parts), done = (e, x) => { try { resolve(e ? {} : JSON.parse(x.toString('utf8') || '{}')); } catch (err) { resolve({}); } };
+            if (req.headers['content-encoding'] === 'gzip') require('zlib').gunzip(b, { maxOutputLength: 2e7 }, done); else done(null, b);
+        });
     });
 }
 
@@ -472,7 +477,7 @@ const routes = {
     'POST /api/routes/save': async (req, res) => { const b = await body(req); try { json(res, 200, savedRoutes.save(b.name, b.route || phone.nav.route)); } catch (e) { json(res, 400, { error: e.message }); } },
     'POST /api/routes/load': async (req, res) => {
         const b = await body(req);
-        try { const r = savedRoutes.load(b.id); phone.setRoute(b.reverse ? savedRoutes.reversed(r) : r); broadcast(routeMsg(), (c) => c.wantsData); json(res, 200, { ok: true }); } catch (e) { json(res, 400, { error: e.message }); }
+        try { const r = savedRoutes.load(b.id); phone.setRoute(b.reverse ? savedRoutes.reversed(r) : r); json(res, 200, { ok: true }); } catch (e) { json(res, 400, { error: e.message }); }
     },
     'POST /api/routes/delete': async (req, res) => { const b = await body(req); try { savedRoutes.remove(b.id); json(res, 200, {}); } catch (e) { json(res, 400, { error: e.message }); } },
     /* Atlas: hand the OBD adapter over and open it on the desk screen */
@@ -509,7 +514,7 @@ const routes = {
     },
     'POST /api/phone/route': async (req, res) => {
         const b = await body(req);
-        try { phone.setRoute(b.route); broadcast(routeMsg(), (c) => c.wantsData); json(res, 200, { ok: true }); } catch (e) { json(res, 400, { error: e.message }); }
+        try { phone.setRoute(b.route); json(res, 200, { ok: true }); } catch (e) { json(res, 400, { error: e.message }); }
     },
     /* the co-driver's voice as a stream, for the Android app */
     'GET /api/rally/calls': (req, res) => {
@@ -529,7 +534,7 @@ const routes = {
         json(res, 200, { read: t, says: [t.dist === null ? '' : Math.round(t.dist) + ' m', t.step ? (t.step.type + ' ' + (t.step.modifier || '')).trim() : t.icon ? 'arrow picture' : '', t.name].filter(Boolean).join(', ') || 'nothing it understands' });
     },
     'GET /api/phone/gmaps': (req, res) => json(res, 200, { active: rally.gmaps.active(), raw: rally.gmaps.raw, turn: rally.gmaps.turn(), left: rally.gmaps.left() }),
-    'POST /api/phone/route/clear': (req, res) => { phone.clearRoute(); broadcast(routeMsg(), (c) => c.wantsData); json(res, 200, {}); },
+    'POST /api/phone/route/clear': (req, res) => { phone.clearRoute(); json(res, 200, {}); },
     'POST /api/phone/simulate': async (req, res) => { const b = await body(req); json(res, 200, { simulating: phone.simulate(b.speed) }); },
     'GET /api/phone/config': (req, res) => json(res, 200, phoneConfig()),
     /* testing without a phone: a pretend notification (or call) on the desk */
@@ -713,8 +718,7 @@ const onWs = (c, req) => {
         c.send(Object.assign({ t: 'atlas' }, atlas.state()));
         c.send({ t: 'obd', snap: obd.snapshot() });
         c.send({ t: 'phone', phone: phone.state() });
-        c.send(routeMsg());
-    }
+    } else if (c.role === 'phone') c.send({ t: 'phone', phone: Object.assign(phone.state(), { notifications: undefined, nav: undefined }) });
     c.send(Object.assign({ t: 'settings' }, rally.settings));
     c.send(navMsg());
     c.send(screens.state());

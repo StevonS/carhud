@@ -168,7 +168,8 @@ class Phone extends EventEmitter {
         return {
             bt: this.bt, pairing: this.pairing, lastPair: this.lastPair || null, notifications: this.notifications.slice(0, 20),
             gps: g ? Object.assign({ age: Date.now() - g.at, fresh: this.gpsFresh() }, g) : null,
-            nav: this.nav.state(), simulating: this.nav.simulating,
+            // without the route's points and turns: this goes out with every position, and a whole route each second chokes a Bluetooth line
+            nav: (n => n && Object.assign(n, { coords: undefined, steps: undefined }))(this.nav.state()), simulating: this.nav.simulating,
         };
     }
 }

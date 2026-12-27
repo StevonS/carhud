@@ -161,9 +161,16 @@ class Link:
 
     def carry(self, rid, q):
         s = None
+        talking = False
         try:
-            s = socket.create_connection(('127.0.0.1', self.port), timeout=5, source_address=('127.0.0.2', 0))
+            # a small buffer, so the server soon notices that Bluetooth can't keep up and skips what's out of date
+            s = socket.socket()
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 16384)
+            s.settimeout(5)
+            s.bind(('127.0.0.2', 0))
+            s.connect(('127.0.0.1', self.port))
             s.settimeout(None)
+            talking = True
             threading.Thread(target=self.back, args=(rid, s, q), daemon=True).start()
             while True:
                 b = q.get()
@@ -173,6 +180,11 @@ class Link:
         except OSError:
             pass
         self.pipes.pop(rid, None)
+        if not talking:         # the HUD's server is restarting: say so, or the page waits for good
+            try:
+                self.send(rid, CLOSE, b'')
+            except OSError:
+                pass
         try:
             if s:
                 s.shutdown(socket.SHUT_RDWR)

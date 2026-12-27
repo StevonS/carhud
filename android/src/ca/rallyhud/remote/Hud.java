@@ -21,6 +21,7 @@ final class Hud implements HudClient.Opener {
     private static Hud one;
     static synchronized Hud get(Context c) { if (one == null) one = new Hud(c.getApplicationContext()); return one; }
 
+    private static final String[] PLACES = { "10.42.0.1", "carhud.local" };
     final HudClient client = new HudClient("10.42.0.1:8078", "carhud.local:8078");
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -38,6 +39,16 @@ final class Hud implements HudClient.Opener {
     }
     /** worth trying: Bluetooth is up, or there's some Wi-Fi */
     boolean reachable() { return wifi != null || overBluetooth(); }
+    /** a plain connection to the Pi over Wi-Fi, for the pages when Bluetooth is down; null if it isn't there. Not on the main thread */
+    java.net.Socket overWifi() {
+        Network n = wifi; if (n == null) return null;
+        for (String p : PLACES) {
+            java.net.Socket s = null;
+            try { s = n.getSocketFactory().createSocket(); s.connect(new java.net.InetSocketAddress(n.getByName(p), 8078), 2500); s.setTcpNoDelay(true); return s; }
+            catch (IOException e) { if (s != null) try { s.close(); } catch (IOException x) { /* closed */ } }
+        }
+        return null;
+    }
     boolean overBluetooth() { Tunnel t = client.tunnel; return t != null && t.alive(); }
     final BtLine bluetooth;
     @Override public HttpURLConnection open(URL u) throws IOException {

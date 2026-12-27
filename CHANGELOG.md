@@ -1,5 +1,11 @@
 # Changelog
 
+## RallyHUD 1.13.2 / app 5.1
+- Setting a route no longer restarts the HUD. It happened when the car wasn't on a street the map knows, such as a driveway or a car park, and looked like "no connection to the Pi".
+- The Pi sent the whole route again with every position, which slowed Bluetooth down a lot. It's sent once now.
+- The routes page comes back by itself after a lost connection, and a route that's waiting is still handed over. It says which side didn't answer: the Pi or the route service.
+- App 5.1: Routes and Trips also open over Wi-Fi when Bluetooth is down, as the home screen already did.
+
 ## RallyHUD 1.13.1
 - When nothing measures the speed (no OBD, and the phone's position has stopped), the HUD shows a dash instead of the last speed, and the distance stops counting.
 
