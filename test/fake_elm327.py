@@ -6,6 +6,7 @@
 
 Options: --no-car (the adapter answers but the car doesn't, like ignition off),
          --no-multi (an adapter/car that only takes one PID per request), --link /tmp/fake-obd (a fixed path),
+         --mood FILE (what goes wrong now, read before every answer: nodata, mute, late, reset, garble, or empty),
          --park 60 (after 60 seconds it stands with the engine off)
 """
 import math, os, pty, sys, time, tty, select, random
@@ -15,6 +16,16 @@ NO_CAR = '--no-car' in args
 NO_MULTI = '--no-multi' in args
 link = args[args.index('--link') + 1] if '--link' in args else None
 PARK = float(args[args.index('--park') + 1]) if '--park' in args else 1e9      # seconds until it stops and the engine goes off
+
+MOOD = args[args.index('--mood') + 1] if '--mood' in args else None
+
+
+def mood():
+    try:
+        return open(MOOD).read().strip() if MOOD else ''
+    except OSError:
+        return ''
+
 
 SUPPORTED = [0x04, 0x05, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x1F, 0x20, 0x23, 0x24, 0x2F, 0x33, 0x40, 0x42, 0x46, 0x49, 0x5C, 0x5E]
 LEN = {0x04: 1, 0x05: 1, 0x0B: 1, 0x0C: 2, 0x0D: 1, 0x0E: 1, 0x0F: 1, 0x10: 2, 0x11: 1, 0x1F: 2, 0x23: 2, 0x24: 4, 0x2F: 1, 0x33: 1, 0x42: 2, 0x46: 1, 0x49: 1, 0x5C: 1, 0x5E: 2}
@@ -141,6 +152,23 @@ def main():
         while b'\r' in buf:
             line, buf = buf.split(b'\r', 1)
             cmd = line.decode('latin1').strip()
+            m = mood()
+            if m == 'mute':                         # hung: takes everything, says nothing
+                continue
+            if m == 'reset':                        # its supply dipped: starts again with its own settings, once
+                open(MOOD, 'w').close()
+                state.update(echo=True, spaces=True, searched=False)
+                os.write(master, b'\r\rELM327 v1.5\r\r>')
+                continue
+            if m == 'late' and cmd.startswith('01'):
+                time.sleep(1.3)
+            if m == 'nodata' and cmd.startswith('01'):
+                time.sleep(0.1)
+                os.write(master, b'NO DATA\r\r>')
+                continue
+            if m == 'garble' and cmd.startswith('01') and random.random() < 0.3:
+                os.write(master, random.choice([b'<DATA ERROR\r\r>', b'4\x00\xff1 0\r\r>', b'BUFFER FULL\r\r>', b'STOPPED\r\r>']))
+                continue
             out = ''
             if state['echo']:
                 out += cmd + '\r'

@@ -490,7 +490,7 @@ const routes = {
         try { atlas.start(kmh, X_ENV); json(res, 200, atlas.state()); } catch (e) { json(res, 409, { error: e.message }); }
     },
     'POST /api/obd/reconnect': (req, res) => { obd.reconnect(); json(res, 200, { ok: true }); },
-    'GET /api/phone/report': async (req, res) => json(res, 200, { text: await report.text(VERSION, !!phone.bt.app) }),
+    'GET /api/phone/report': async (req, res) => json(res, 200, { text: await report.text(VERSION, !!phone.bt.app, obd.state + (obd.detail ? ' (' + obd.detail + ')' : '') + (obd.info.volts ? ', ' + obd.info.volts + ' V' : '')) }),
     'GET /api/phone': (req, res) => json(res, 200, Object.assign(phone.state(), { route: routeMsg().route, config: phoneConfig() })),
     'POST /api/phone/discoverable': async (req, res) => {
         const b = await body(req);

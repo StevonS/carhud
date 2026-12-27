@@ -1,5 +1,10 @@
 # Changelog
 
+## RallyHUD 1.14.1
+- **OBD comes back by itself.** After a few seconds without answers the HUD could give up on every reading for good while still showing "live"; now it looks for the car again after 3 seconds, and a reading that failed is tried again after half a minute.
+- A late answer no longer shifts all the ones after it. An adapter that lost its settings in a power dip is set up again, one that hangs is opened again, and if that doesn't help its USB connection is restarted.
+- The connection report (app: Setup → Bluetooth, or `carhud bluetooth`) shows OBD and USB trouble too. `node test/test_obd.js` tests all this with a misbehaving pretend adapter.
+
 ## RallyHUD 1.14.0 / app 5.2
 - **Bluetooth**: the Pi's Wi-Fi stays quiet while a phone is connected. Both share one antenna, and looking for home Wi-Fi every minute, or restarting the hotspot every 5 minutes for it, could cost the phone its connection. It looks every 10 minutes then, and every minute again once Bluetooth is free.
 - After a bad drop the Pi's Bluetooth helper could lock up and let no phone in until a restart. Fixed.

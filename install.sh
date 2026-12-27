@@ -70,6 +70,9 @@ step "2/9  SSH, auto-login desktop, Pi settings"
 systemctl enable --now ssh >/dev/null 2>&1 || true
 groupadd -f autologin
 usermod -aG autologin,video,input,plugdev,dialout,audio,bluetooth "$USER_NAME"     # dialout: the OBD-II cable; bluetooth: the phone link
+# the OBD cable's chip (FTDI, CH340, CP210x, Prolific, STM): the HUD may restart its USB connection when it stops reacting
+echo 'SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0403|1a86|10c4|067b|0483", GROUP="plugdev", MODE="0664"' > /etc/udev/rules.d/60-carhud-obd.rules
+udevadm control --reload 2>/dev/null && udevadm trigger --subsystem-match=usb 2>/dev/null || true
 mkdir -p /etc/lightdm/lightdm.conf.d
 cat > /etc/lightdm/lightdm.conf.d/50-carhud.conf <<EOF
 [Seat:*]

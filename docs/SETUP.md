@@ -415,6 +415,7 @@ If a route is also running in RallyHUD, the HUD shows whichever was started last
 | HUD display blank | No power to its USB port, or HDMI not detected | Check 5 V at the display; run `carhud screens` |
 | HUD reads backwards | Mirror not set | Screens card: tick Mirror (and Flip if upside down) |
 | Double image on the windshield | No HUD film | Fit the film where the display reflects |
+| OBD readings keep dropping | Weak power to the Pi, a loose plug, or the adapter | They come back by themselves within seconds. `carhud bluetooth` shows power, USB and OBD trouble with the times |
 | `obd: … UNABLE TO CONNECT` | Car off, or the adapter can't find the protocol | Engine on; set `OBD_PROTOCOL=6`, then `carhud restart` |
 | Phone can't join the hotspot | Old saved network on the phone | Forget the CarHUD network on the phone, join again; check `carhud wifi log` |
 | Hum on the car speakers | Ground loop | Ground loop isolator between the sound card and AUX |
