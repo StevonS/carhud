@@ -1,5 +1,11 @@
 # Changelog
 
+## RallyHUD 1.10.0
+- **Grades**: every trip gets marks out of 100 for smooth driving, spirited driving, fuel economy, engine performance, engine health and engine care, with the reasons and what would help. Trips recorded earlier are graded too. They show on the Trips page, on the HUD when you switch the engine off, and as a notification from the Android app (4.3).
+- **Look after your car** (Trips page): advice from your own trips for the engine, drivetrain, brakes and tires, plus habits and upkeep for a 2024 WRX with the CVT.
+- The check engine light and the number of stored fault codes are recorded, and a trip warns about them, about overheating, fuel correction, low voltage and too much boost.
+- `FUEL_CITY`, `FUEL_HIGHWAY` and `BOOST_MAX` in the settings say what the car is held against. **I changed the car**, at the bottom of a trip, starts a new normal after a tune or new parts.
+
 ## RallyHUD 1.9.0
 - **Trips**: every drive is recorded by itself, once a second: all the readings the car gives, plus position, height and G-force from the phone. The Trips page (in the app, or `/trips`) has totals, a map coloured by speed, boost and more, linked graphs, a table, and CSV and GPX files. Pulling the key loses a few seconds at most. `TRIP_RECORD=0` turns it off.
 - **Match my speedometer** (phone page): shows the speed up to 8% higher or 3% lower, to agree with the car's dial. Distances, pace notes and trips keep the real figure.

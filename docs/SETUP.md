@@ -347,6 +347,23 @@ Every drive records itself. It starts with the engine and ends two minutes after
 - The files are in `~/.carhud/trips` on the Pi, and go nowhere else unless you save or copy them. They hold where you've been, and anyone on the Pi's Wi-Fi or your home network can open the page. An hour takes well under 1 MB. Recording pauses when the card has less than 300 MB free; nothing is deleted by itself.
 - `TRIP_RECORD=0` in `/etc/carhud.conf` turns recording off.
 
+### Grades
+
+| Grade | Looks at | Held against |
+|---|---|---|
+| Smooth driving | Hard braking, acceleration and cornering, throttle stabs, steady speed | How often per 10 km |
+| Spirited driving | At least 5 bends taken at some pace: how steady, braking before or in the bend, how alike | Itself; more speed or more g earns nothing |
+| Fuel economy | L/100 km | The official rating (12.7 city, 9.4 highway), mixed to your average speed. The note compares with your own trips |
+| Engine performance | Boost when flat out, fuel mixture, heat of the intake air | Subaru's 0.83 bar until there are 3 trips with a full-throttle pull, then your own usual |
+| Engine health | Fault codes, coolant, oil, fuel correction, voltage, idle | The temperature limits in the settings, and the usual workshop limits |
+| Engine care | Pushing it cold, the redline, high boost at low revs | Seconds |
+
+A+ is 95 and up, A 87, B 75, C 60, D 45. Apart from the fuel rating, boost and fuel correction, the scales are round numbers chosen for this project: good for comparing your trips, not a standard. The rules are in `server/grades.js` and `server/care.js`. The grades can't replace a mechanic: OBD doesn't show knock, oil level or wear.
+
+The Pi often loses its power with the key. The phone then shows the notification about two minutes later, from the last grades it got. On the HUD you only see them if the Pi still has power.
+
+After a tune or new parts, tap **I changed the car** at the bottom of any trip, and boost and fuel are compared with trips from then on.
+
 ### Speed differs from the speedometer
 
 Speedometers read slightly high by design. In **Routes and settings → Match my speedometer**, pick the change that makes the HUD agree at a steady speed: if the car shows 102 when the HUD shows 100, choose +2%. Have a passenger do it. The HUD then repeats the speedometer, not a more exact speed.

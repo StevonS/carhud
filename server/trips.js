@@ -12,14 +12,16 @@ const path = require('path');
 const zlib = require('zlib');
 const { PIDS } = require('./obd/pids');
 const { haversine } = require('./phone/nav');
+const { care } = require('./care');
+const { Grader, grade, VERSION: GRADES } = require('./grades');
 
-const END_AFTER = 120, END_GPS = 300, WRITE_EVERY = 5, RESUME = 300, SHORTEST = 300;        // seconds, seconds, seconds, metres
+const END_AFTER = 120, END_GPS = 300, WRITE_EVERY = 5, RESUME = 300, PARKED = 120, SHORTEST = 300;        // seconds, seconds, seconds, metres
 const ROOM = 300e6;                                                         // bytes that stay free on the card
 const OBD = Object.values(PIDS).map((p) => [p.name === 'pedal' ? 'pedalRaw' : p.name, p.label, p.unit, p.name]).filter((k) => !['speed', 'lambda34'].includes(k[0]));
 /** key, label, unit; `how` joins several seconds into one point: the mean unless it says otherwise */
 const KEYS = [
     { key: 'speed', label: 'Speed', unit: 'km/h' }, { key: 'dist', label: 'Distance', unit: 'km', how: 'last' },
-    ...OBD.map(([key, label, unit]) => ({ key, label, unit })),
+    ...OBD.map(([key, label, unit]) => (key === 'mil' ? { key, label, unit, how: 'last', hide: true } : { key, label, unit })),
     { key: 'volts', label: 'Battery (at the OBD port)', unit: 'V' }, { key: 'boost', label: 'Boost', unit: 'bar' }, { key: 'pedal', label: 'Accelerator', unit: '%' },
     { key: 'afr', label: 'Air-fuel ratio', unit: ':1' }, { key: 'burn', label: 'Fuel use', unit: 'L/h' }, { key: 'fuelUsed', label: 'Fuel used', unit: 'L', how: 'last' },
     { key: 'torque', label: 'Torque', unit: 'Nm' }, { key: 'gear', label: 'Gear', unit: '', how: 'last' },
@@ -46,8 +48,11 @@ class Trips {
         this.now = null; this.idle = 0; this.last = null; this.full = false; this.busy = Promise.resolve();
         fs.mkdirSync(dir, { recursive: true });
         this.all = new Map();
-        for (const f of fs.readdirSync(dir)) if (/^[a-z0-9-]+\.json$/.test(f)) try { const s = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); this.all.set(s.id, s); } catch (e) { /* half written: made again below */ }
-        this.ready = this._leftovers();
+        for (const f of fs.readdirSync(dir)) if (/^[a-z0-9-]+\.json$/.test(f) && f !== 'baseline.json') try { const s = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); this.all.set(s.id, s); } catch (e) { /* half written: made again below */ }
+        this.limits = opts.limits || (() => ({})); this.rated = opts.rated || { city: 12.7, highway: 9.4, boost: 0.83 };
+        this.since = 0; try { this.since = JSON.parse(fs.readFileSync(path.join(dir, 'baseline.json'), 'utf8')).since || 0; } catch (e) { /* never reset */ }
+        this.ended = null;
+        this.ready = this._leftovers(); this.ready.then(() => this._regrade()).catch((e) => this.log('warn', 'trip grades: ' + e.message));
     }
     file(id, ext) { if (!/^[a-z0-9-]{1,60}$/.test(String(id))) throw new Error('no such trip'); return path.join(this.dir, id + ext); }
 
@@ -58,9 +63,9 @@ class Trips {
             try {
                 const s = await this._sum(m[1]);
                 if (!m[2] && s.boot === this.boot && this.up() - (s.up0 + s.last) < RESUME && !this.now) {
-                    this.now = Object.assign(this._blank(), { id: s.id, up0: s.up0, start: s.start, sure: s.clock, name: s.name, dist: s.dist, fuel: s.fuel || 0, hasFuel: s.fuel !== null, est: s.fuelEst, moved: this.up(), at: s.last, wrote: s.last, lines: [''] });
+                    this.now = Object.assign(this._blank(), { id: s.id, up0: s.up0, start: s.start, sure: s.clock, name: s.name, dist: s.dist, fuel: s.fuel || 0, hasFuel: s.fuel !== null, est: s.fuelEst, moved: this.up(), at: s.last, wrote: s.last, lines: ['', JSON.stringify({ e: 'keys', keys: KEYS.map((k) => k.key) })], grader: s.grader });
                     this.log('info', 'trip: carrying on after a restart');
-                } else await this._keep(s, !m[2]);
+                } else { s.grades = this._grade(s.m, s); await this._keep(s, !m[2]); }
             } catch (e) { if (e.message === 'empty') { fs.rmSync(path.join(this.dir, f), { force: true }); continue; } this.log('warn', 'trip ' + m[1] + ' can\'t be read: ' + e.message); }
         }
     }
@@ -94,6 +99,8 @@ class Trips {
             t = this._begin(up);
         }
         if (on || byCar && speed > 0) { t.moved = up; t.car = byCar; }
+        if (byCar && isNum(o.speed)) t.v = o.speed;
+        t.rolling = !!g && g.speed > 5;
         // no cable and the phone was gone for a bit: at least the straight line in between
         if (g) { if (!byCar && t.fix && up - t.fix.up > 4) t.dist += haversine([t.fix.lon, t.fix.lat], [g.lon, g.lat]); t.fix = { lat: g.lat, lon: g.lon, up }; }
         if (isNum(speed)) {
@@ -113,12 +120,12 @@ class Trips {
             }
             if (g) Object.assign(r, { lat: g.lat, lon: g.lon, alt: g.alt, gpsSpeed: g.speed, heading: g.heading, accuracy: g.accuracy });
             t.lines.push('[' + [round(up - t.up0, 1)].concat(KEYS.map((k) => { const x = round(r[k.key], DIGITS[k.key] === undefined ? 2 : DIGITS[k.key]); return x === null ? '' : x; })).join(',') + ']');
-            t.top = {}; t.row = r;
+            t.top = {}; t.row = r; t.grader.row(Object.assign({ t: round(up - t.up0, 1) }, r));
             if (t.at - t.wrote >= WRITE_EVERY) { t.wrote = t.at; this._flush(t); }
         }
         if (up - t.moved > (t.car ? END_AFTER : END_GPS)) this.end();
     }
-    _blank() { return { dist: 0, fuel: 0, hasFuel: false, est: false, at: 0, wrote: 0, lines: [], top: {}, row: {}, calls: 0, launch: null }; }
+    _blank() { return { dist: 0, fuel: 0, hasFuel: false, est: false, at: 0, wrote: 0, lines: [], top: {}, row: {}, calls: 0, launch: null, grader: new Grader(this.limits()) }; }
     _begin(up) {
         const start = Math.round(this.wall()), id = new Date(start).toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-') + '-' + Math.random().toString(36).slice(2, 6);
         const t = this.now = Object.assign(this._blank(), { id, up0: up, start, sure: this.sure, moved: up, name: '' });
@@ -156,7 +163,40 @@ class Trips {
         const t = this.now; if (!t) return null;
         this.now = null; this.idle = 0; t.lines.push(JSON.stringify({ e: 'calls', n: t.calls })); this._flush(t); await this.busy;
         const s = await this._sum(t.id); if (t.name) s.name = t.name;
-        return this._keep(s, true);
+        s.grades = this._grade(s.m, s); const kept = await this._keep(s, true); if (kept) this.ended = { id: s.id, up: this.up(), car: !!t.car }; return kept;
+    }
+    /* ---------- grades ---------- */
+    /** against the trips before it, back to when the car was last changed */
+    _grade(m, s) {
+        const before = Array.from(this.all.values()).filter((x) => x.id !== s.id && x.m && x.start < s.start && x.start >= this.since).sort((a, b) => b.start - a.start).map((x) => x.m);
+        return grade(m, before, Object.assign({}, this.rated, this.since ? { boost: null } : {}), this.limits());      // a changed car isn't held to the stock boost
+    }
+    /** trips from before there were grades, or before the rules changed: oldest first, so each is held against its own past */
+    async _regrade() {
+        const todo = Array.from(this.all.values()).filter((s) => !s.grades || s.grades.v !== GRADES).sort((a, b) => a.start - b.start);
+        for (const s of todo) { try { s.m = (await this._sum(s.id)).m; if (!this.all.has(s.id)) continue; s.grades = this._grade(s.m, s); this._write(s); } catch (e) { this.log('warn', 'trip ' + s.id + ' can\'t be graded: ' + e.message); } }
+        if (todo.length) this.log('info', 'trips: graded ' + todo.length);
+    }
+    care() { return care(Array.from(this.all.values()).filter((s) => s.m).sort((a, b) => b.start - a.start).map((s) => s.m)); }
+    /** the car was changed (a tune, new parts): what's normal starts again from here */
+    baseline() { this.since = Math.round(this.wall()); fs.writeFileSync(path.join(this.dir, 'baseline.json'), JSON.stringify({ since: this.since })); }
+    /** engine off and standing. A cable that comes loose on the road looks much the same: then the last speed wasn't 0, or the phone still moves */
+    _off(t, secs) { return !!t.car && this.up() - t.moved > secs && !(t.v > 3) && !t.rolling; }
+    /** the current trip, or the last one, in a few words: for the phone's notification and the HUD */
+    report() {
+        const t = this.now; let s, g, final;
+        if (t) { if (t.dist < SHORTEST) return null; s = { id: t.id, dist: t.dist, duration: t.at, start: t.start, clock: t.sure, name: t.name }; if (!t.graded || t.at - t.graded.at >= 5) t.graded = { at: t.at, g: this._grade(t.grader.m, s) }; g = t.graded.g; final = this._off(t, 3); }
+        else { s = Array.from(this.all.values()).sort((a, b) => b.start - a.start)[0]; if (!s || !s.grades) return null; g = s.grades; final = true; }
+        if (final && g.mark === null) return null;                                                   // too short to say anything
+        const mins = Math.max(1, Math.round(s.duration / 60));
+        return { id: s.id, final, driving: !!t && !final, age: s.clock ? Math.max(0, Math.round((this.wall() - s.start) / 1000 - s.duration)) : null, mark: g.mark, grade: g.grade || '', km: round(s.dist / 1000, 1), time: mins < 60 ? mins + ' min' : Math.floor(mins / 60) + ' h ' + mins % 60 + ' min',
+            items: g.items.filter((i) => i.mark !== null).map((i) => ({ name: i.name, grade: i.grade, mark: i.mark })), alerts: g.alerts, tip: g.tip };
+    }
+    /** what the HUD shows after you switch the engine off, for as long as the Pi has power, up to two minutes */
+    parked() {
+        const t = this.now, up = this.up();
+        if (t) { const off = up - t.moved; return this._off(t, 1.5) && off < PARKED && t.grader.m.dist >= 1 ? this.report() : null; }
+        const e = this.ended; return e && !e.car && up - e.up < 60 ? this.report() : null;                 // without the cable: once the trip has ended
     }
     /** the HUD stops (an update, a restart): the trip carries on when it's back */
     stop() { const t = this.now; this.now = null; if (t && t.lines.length) try { fs.appendFileSync(this.file(t.id, '.jsonl'), t.lines.join('\n') + '\n'); } catch (e) { /* lost */ } }
@@ -192,9 +232,9 @@ class Trips {
     }
     async _sum(id) {
         const s = { id, name: '', start: 0, clock: false, boot: '', up0: 0, duration: 0, last: 0, moving: 0, dist: 0, stops: 0, climb: null, fuel: null, fuelEst: false, runs: {}, calls: 0, stats: {}, preview: [] };
-        const track = []; let prev = null, still = 0, low = null, climb = 0, smooth = null;
+        const grader = new Grader(this.limits()); const track = []; let prev = null, still = 0, low = null, climb = 0, smooth = null;
         await this._read(id, (r) => {
-            const dt = prev ? Math.min(5, r.t - prev.t) : 0; s.last = r.t; if (r.rpm > 300 || r.speed > 1) s.duration = r.t; if (isNum(r.dist)) s.dist = r.dist * 1000;
+            grader.row(r); const dt = prev ? Math.min(5, r.t - prev.t) : 0; s.last = r.t; if (r.rpm > 300 || r.speed > 1) s.duration = r.t; if (isNum(r.dist)) s.dist = r.dist * 1000;
             if (r.speed > 1) { s.moving += dt; still = 0; } else if (isNum(r.speed)) { still += dt; if (still >= 3 && still - dt < 3 && s.dist > 20) s.stops++; }
             if (isNum(r.fuelUsed)) { s.fuel = r.fuelUsed; if (!isNum(r.fuelRate)) s.fuelEst = true; }
             KEYS.forEach(({ key }) => { const x = r[key]; if (!isNum(x)) return; const a = s.stats[key] || (s.stats[key] = { min: x, max: x, sum: 0, n: 0 }); a.min = Math.min(a.min, x); a.max = Math.max(a.max, x); a.sum += x; a.n++; });
@@ -203,22 +243,23 @@ class Trips {
             if (isNum(r.alt)) { smooth = smooth === null ? r.alt : smooth + (r.alt - smooth) * 0.1; if (low === null || smooth < low) low = smooth; else if (smooth - low > 6) { climb += smooth - low; low = smooth; } s.climb = Math.round(climb); }
             prev = r;
         }, (e) => {
-            if (e.keys) Object.assign(s, { start: e.start, clock: !!e.clock, boot: e.boot, up0: e.up0, hud: e.hud });
+            if (e.v) Object.assign(s, { start: e.start, clock: !!e.clock, boot: e.boot, up0: e.up0, hud: e.hud });
             else if (e.e === 'clock') { s.start = e.start; s.clock = true; }
             else if (e.e === 'name') s.name = e.name;
             else if (e.e === 'run') { if (!s.runs[e.to] || e.s < s.runs[e.to]) s.runs[e.to] = e.s; }
             else if (e.e === 'calls') s.calls = e.n;
         });
         Object.keys(s.stats).forEach((k) => { const a = s.stats[k], d = DIGITS[k] === undefined ? 2 : DIGITS[k]; s.stats[k] = { min: a.min, max: a.max, avg: round(a.sum / a.n, d) }; });
-        ['lat', 'lon', 'dist', 'fuelUsed', 'heading', 'gear'].forEach((k) => delete s.stats[k]);
+        ['lat', 'lon', 'dist', 'fuelUsed', 'heading', 'gear', 'mil'].forEach((k) => delete s.stats[k]);
         if (s.fuel !== null) s.fuel = round(s.fuel, 3);
+        s.m = grader.m; Object.defineProperty(s, 'grader', { value: grader });
         s.dist = Math.round(s.dist); s.moving = Math.round(s.moving);
         // a small outline for the list: east-west shrinks with latitude
         if (track.length > 2) { const c = Math.cos(track[0][1] * Math.PI / 180), p = track.map((q) => [(q[0] - track[0][0]) * c * 1e5, (q[1] - track[0][1]) * 1e5]), n = 70; s.preview = p.filter((q, i) => i === p.length - 1 || i % Math.ceil(p.length / n) === 0).map((q) => q.map(Math.round)); }
         return s;
     }
 
-    list() { return { trips: Array.from(this.all.values()).map((s) => Object.assign({}, s, { stats: undefined, max: s.stats.speedTop && s.stats.speedTop.max })).sort((a, b) => b.start - a.start), now: this.state(), full: this.full }; }
+    list() { return { trips: Array.from(this.all.values()).map((s) => Object.assign({}, s, { stats: undefined, m: undefined, grades: s.grades && { mark: s.grades.mark, grade: s.grades.grade, alerts: s.grades.alerts.length }, max: s.stats.speedTop && s.stats.speedTop.max })).sort((a, b) => b.start - a.start), now: this.state(), full: this.full }; }
     /** the trip being driven */
     state() {
         const t = this.now; if (!t) return null; const r = t.row;
@@ -233,7 +274,7 @@ class Trips {
         const step = Math.max(1, rows.length / points), n = Math.min(points, rows.length), cols = {}, t = [], bins = [];
         for (let i = 0; i < n; i++) { const a = rows.slice(Math.floor(i * step), Math.max(Math.floor(i * step) + 1, Math.floor((i + 1) * step))); bins.push(a); t.push(a[a.length - 1].t); }
         KEYS.forEach(({ key, how }) => {
-            if (key === 'lat' || key === 'lon' || !rows.some((r) => isNum(r[key]))) return;
+            if (key === 'lat' || key === 'lon' || key === 'mil' || !rows.some((r) => isNum(r[key]))) return;
             const d = DIGITS[key] === undefined ? 2 : DIGITS[key];
             cols[key] = bins.map((a) => { const x = a.map((r) => r[key]).filter(isNum); if (!x.length) return null; return round(how === 'last' ? x[x.length - 1] : how === 'max' ? Math.max(...x) : how === 'min' ? Math.min(...x) : x.reduce((p, q) => p + q, 0) / x.length, d); });
         });
@@ -243,7 +284,8 @@ class Trips {
             if (r.speed > 1) { const b = Math.floor(r.speed / 10); bands[b] = (bands[b] || 0) + (i ? Math.min(5, r.t - rows[i - 1].t) : 1); }
             if (isNum(r.gLat) && isNum(r.gLong) && r.speed > 5 && i % Math.max(1, Math.floor(rows.length / 900)) === 0) gg.push([round(r.gLat, 2), round(r.gLong, 2)]);
         });
-        return { summary: s, live, t, cols, track, bands: Array.from(bands, (x) => Math.round(x || 0)), gg, events, keys: KEYS.filter((k) => cols[k.key]) };
+        const grades = live ? this._grade(this.now.grader.m, { id, start: this.now.start }) : s.grades || null;
+        return { summary: Object.assign({}, s, { m: undefined, grades: undefined }), grades, live, t, cols, track, bands: Array.from(bands, (x) => Math.round(x || 0)), gg, events, keys: KEYS.filter((k) => cols[k.key]) };
     }
     async csv(id) {
         const s = this.all.get(id) || await this._sum(id), out = ['time,seconds,' + KEYS.map((k) => '"' + k.label + (k.unit ? ' (' + k.unit + ')' : '') + '"').join(',')];

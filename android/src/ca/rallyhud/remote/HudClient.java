@@ -58,6 +58,8 @@ public class HudClient {
     public void roads(Opener o, String json) throws IOException { call(o, "POST", "/api/phone/roads", json); }
 
     /** Google Maps' notification, already as JSON; null = it stopped navigating */
+    /** the trip so far or the last one, with its grades, as JSON */
+    public String trip(Opener o) throws IOException { return call(o, "GET", "/api/trips/report", null); }
     public String maps(Opener o, String json) throws IOException { return call(o, "POST", "/api/phone/gmaps", json == null ? "{\"end\":true}" : json); }
 
     /** one spoken call: 16-bit mono sound */

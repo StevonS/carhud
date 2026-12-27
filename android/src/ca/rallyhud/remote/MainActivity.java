@@ -17,7 +17,7 @@ public class MainActivity extends Activity {
     private Button speak, maps, where, bt;
     private boolean wasUp;
     private Hud hud0() { return Hud.get(this); }
-    private TextView whereNote, version, heard, links; private Button battery;
+    private TextView lastTrip, whereNote, version, heard, links; private Button battery;
     private boolean unlimited() { return ((android.os.PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName()); }
     private boolean mapsAllowed() { String l = android.provider.Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners"); return l != null && l.contains(getPackageName() + "/"); }
     private String mapsReport() {
@@ -44,6 +44,7 @@ public class MainActivity extends Activity {
         }
         button(col, "Routes and settings", new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, PageActivity.class)); } });
         button(col, "Trips", new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, PageActivity.class).putExtra("page", "/trips")); } });
+        lastTrip = text(col, "", 15, 0xFFC5CDD4);
         text(col, "Bluetooth", 20, Color.WHITE);
         bt = button(col, "", new View.OnClickListener() { @Override public void onClick(View v) {
             if (!hud0().bluetooth.allowed()) requestPermissions(new String[] { "android.permission.BLUETOOTH_CONNECT" }, 2);
@@ -101,6 +102,7 @@ public class MainActivity extends Activity {
         else whereNote.setText("Works with the screen off. Turn it on once: it waits quietly and only uses GPS while the phone can reach the HUD.");
         speak.setText(Hud.get(this).voice.on() ? "● Calls play through this app" : "Calls don't play through this app");
         battery.setText(unlimited() ? "● Allowed to run with the screen off" : "Let it run with the screen off"); links.setText(hud0().bluetooth.history());
+        { String s = getSharedPreferences("rallyhud", 0).getString("tripLast", ""); lastTrip.setText(s.isEmpty() ? "After a drive, its grades show here and as a notification." : "Last trip\n" + s); }
         heard.setText(mapsReport());
         maps.setText(mapsAllowed() ? "● Google Maps directions are allowed" : "Allow Google Maps directions");
     }

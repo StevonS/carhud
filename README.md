@@ -6,7 +6,7 @@ A rally-themed head-up display for a car, on a Raspberry Pi. It's a separate ver
 - **Co-driver**: pace notes worked out from the shape of the road ("three left, into two right, 200"), shown and spoken in one of four natural voices, with or without a route set
 - **Phone app**: changes pages, picks the voice, plans routes, saves them, loads GPX files, shares GPS
 - **Desk screen, OBD-II, Bluetooth music, control panel**: as in CarHUD
-- **Trips**: records every drive, with a map, graphs and files to save ([more](docs/SETUP.md#trips))
+- **Trips**: records and grades every drive, with a map, graphs, advice for looking after the car, and files to save ([more](docs/SETUP.md#trips))
 - **Google Maps**: its next turn on the HUD, and pace notes that follow its directions ([setup](docs/SETUP.md#google-maps-directions-on-the-hud-android))
 - **Android Auto remote**: change pages on the car's own touchscreen ([setup](docs/SETUP.md#changing-pages-on-the-cars-screen-android))
 - **Atlas**: a desk tile that hands your own copy of Atlas the OBD adapter

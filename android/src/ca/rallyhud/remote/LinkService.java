@@ -23,6 +23,7 @@ public class LinkService extends Service {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock awake;
     private String said = "";
+    private TripNote trip;
 
     /** keep looking for at least this long */
     static void wake(Context c, int minutes) {
@@ -46,7 +47,7 @@ public class LinkService extends Service {
         running = true;
         if (until == 0) until = SystemClock.elapsedRealtime() + 5 * 60000L;                   // Android restarted us
         awake = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "rallyhud:link"); awake.setReferenceCounted(false); awake.acquire();
-        Hud.get(this).bluetooth.hurry(); ui.post(look);
+        Hud.get(this).bluetooth.hurry(); trip = new TripNote(this); ui.post(look);
         return START_STICKY;
     }
     private String text() { Hud h = Hud.get(this); return h.overBluetooth() ? "Connected to the HUD" : h.bluetooth.state; }
@@ -56,6 +57,7 @@ public class LinkService extends Service {
         if (Hud.get(LinkService.this).overBluetooth()) until = Math.max(until, now + 30 * 60000L);
         else if (now > until) { stopSelf(); return; }
         String s = text(); if (!s.equals(said)) ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(2, note(said = s));
+        trip.look();
         ui.postDelayed(this, 5000);
     } };
     @Override public void onDestroy() { running = false; ui.removeCallbacks(look); if (awake != null) awake.release(); super.onDestroy(); }

@@ -38,5 +38,11 @@ function rig(dir, o) { const c = { up: 100, date: 1.75e12, log: [] }; const T = 
         const c = rig(mk()); await c.T.ready; c.drive(20, 10); await c.T.end(); assert.strictEqual(c.T.list().trips.length, 0);
         c.drive(4, 0); c.drive(12, (t) => t * 10); c.drive(30, 110); const s = await c.T.end(); assert(Math.abs(s.runs[100] - 10) < 0.4, JSON.stringify(s.runs)); assert(Math.abs(s.runs[50] - 5) < 0.4);
         c.drive(4, 0); c.drive(30, 90); assert.deepStrictEqual((await c.T.end()).runs, {}); });
+    await ok('grades: in the report during the drive, on the HUD when parked, kept with the trip, made for older ones', async () => {
+        const d = mk(), c = rig(d); await c.T.ready; assert.strictEqual(c.T.report(), null); c.drive(300, (t) => 50 + 10 * Math.sin(t / 15)); let r = c.T.report(); assert(r.driving && !r.final && r.grade); assert.strictEqual(c.T.parked(), null);
+        c.drive(10, 0); assert.strictEqual(c.T.parked(), null, 'a red light is not parking'); c.drive(5, 0, { rpm: 0 }); r = c.T.parked(); assert(r.final && r.items.length >= 3); const id = r.id; await c.T.end(); assert.strictEqual(c.T.report().id, id); assert(c.T.list().trips[0].grades.mark > 50); assert((await c.T.get(id)).grades.items.length === 6);
+        { const x = rig(mk()); await x.T.ready; x.drive(200, 60); for (let i = 0; i < 100; i++) { x.up += 0.1; x.T.tick({ live: false, obd: {}, hud: {}, gps: null }); } assert.strictEqual(x.T.parked(), null, 'a loose cable is not parking'); assert(!x.T.report().final); }
+        const j = path.join(d, id + '.json'), s = JSON.parse(fs.readFileSync(j)); delete s.grades; delete s.m; fs.writeFileSync(j, JSON.stringify(s)); const e = rig(d); await e.T.ready; await wait(80); assert(e.T.list().trips[0].grades.mark > 50); assert(JSON.parse(fs.readFileSync(j)).grades);
+        e.T.baseline(); assert.strictEqual(rig(d).T.since, e.T.since); assert.strictEqual(rig(d).T.list().trips.length, 1); });
     console.log(n + ' checks passed');
 })().catch((e) => { console.error(e); process.exit(1); });

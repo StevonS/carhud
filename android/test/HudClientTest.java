@@ -51,6 +51,7 @@ public class HudClientTest {
     static void check(boolean ok, String what) { if (!ok) throw new RuntimeException("FAILED: " + what); System.out.println("ok  " + what); }
     public static void main(String[] a) throws Exception {
         if (a[0].equals("door")) { door(Integer.parseInt(a[1]), Integer.parseInt(a[2])); return; }
+        if (a[0].equals("trip")) { Socket s = new Socket("127.0.0.1", Integer.parseInt(a[1])); HudClient c = new HudClient("127.0.0.1:1"); c.tunnel = new ca.rallyhud.remote.Tunnel(s.getInputStream(), s.getOutputStream(), s); System.out.println(c.trip(null)); return; }      // the grades, as the phone gets them
         if (a[0].equals("rough")) { rough(Integer.parseInt(a[1])); return; }
         HudClient c = new HudClient("127.0.0.1:1", a[0]);
         HudClient.Opener o = new HudClient.Opener() { public HttpURLConnection open(URL u) throws java.io.IOException { return (HttpURLConnection) u.openConnection(Proxy.NO_PROXY); } };

@@ -43,10 +43,21 @@
       const care = next && dist < 220 ? P.caution(next, dist, s.speed) : 0;
       this.shift(s);
       this.speed(s, care);
+      if (s.report) { this.report(s.report); return; }
       this[this.page](s, next, dist, care);
       if (this.page !== 'map') this.ribbon(s);
       if (s.about) this.text(s.about, 34, 458, 26, D, 'left', 600);
       this.alerts(s, next, care);
+    }
+
+    /** parked: how the trip went. The speed stays where it always is */
+    report(r) {
+      const c = (m) => (m >= 75 ? W : m >= 60 ? Y : R), rows = r.items.slice(0, 6);
+      this.text('Trip grade', 34, 330, 30, D, 'left', 600);
+      if (r.mark !== null) { const w = this.text(r.grade, 34, 420, 112, c(r.mark)); this.text(String(r.mark), 34 + w + 14, 420, 44, D, 'left', 600); }
+      this.text(r.km + ' km, ' + r.time, 785, 74, 34, D, 'right', 600);
+      rows.forEach((i, k) => { const y = 126 + k * 50; this.text(i.name, 300, y, 38, W, 'left', 600); this.text(i.grade, 785, y, 44, c(i.mark), 'right'); });
+      const say = r.alerts.length ? r.alerts[0].split(/[.(]/)[0] : r.tip; this.fit(say, 785, 458, 32, r.alerts.length ? 730 : 730, r.alerts.length ? Y : D, 'right');
     }
 
     /* ---------- on every page ---------- */
@@ -57,10 +68,11 @@
       for (let i = 0; i < n; i++) if (i < lit && !(lit > n && all)) { g.fillStyle = i < 6 ? B : i < 10 ? Y : R; g.fillRect(24 + i * 63.5, 10, 54, 12); }
     }
     speed(s, care) {
-      const night = this.page === 'night', x = night ? 520 : 236;
+      const night = this.page === 'night' && !s.report, x = night ? 520 : 236;
       const color = care === 3 ? R : night ? '#ffb52e' : W;
       this.text(String(Math.round(s.speed)), x, night ? 330 : 236, night ? 270 : 176, color, 'right');
       this.text('km/h', x - 4, night ? 380 : 274, 30, D, 'right', 600);
+      if (s.report) return;
       if (night) return;
       if (!s.rpm) return;                                   // phone GPS only: it can't tell the gear or revs
       const gear = s.gear ? String(s.gear) : 'N';

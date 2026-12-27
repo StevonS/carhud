@@ -175,6 +175,7 @@ class Rally extends EventEmitter {
             // shown as the car's own speedometer reads it; everything that counts (distance, notes, trips) uses the real figure
             speed: r(v.speed * (1 + this.set.speedTrim / 100), 1), rpm: r(v.rpm, 0), gear: v.gear || 0, boost: r(v.boost, 2), coolant: r(v.coolant, 0), oil: r(v.oil, 0), iat: r(v.iat, 0), gLong: r(v.gLong, 2), gLat: r(v.gLat, 2),
             at: r(at, 1), seconds: r(T.seconds, 1), driven: Math.round(T.driven), splits: T.splits.slice(-3), splitCount: T.splits.length, gps: this.phone.gpsFresh() };
+        if (this.report) f.report = this.report;
         if (this.mode === 'demo' && !this.gmaps.active()) {
             const j = this.demo.road.junctions[0], left = Math.max(0, this.demo.road.length - at);
             f.routed = true; f.left = Math.round(left); f.eta = Date.now() + left / 17 * 1000;

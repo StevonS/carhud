@@ -5,6 +5,7 @@
  * (1 = every round, 2 = every 3rd, 3 = every 12th).
  */
 const PIDS = {
+    0x01: { name: 'mil', label: 'Check engine light and fault codes', unit: '', bytes: 4, tier: 3, decode: (a) => a },     // 128: the light, the rest: how many codes
     0x04: { name: 'load', label: 'Engine load', unit: '%', bytes: 1, tier: 2, decode: (a) => a * 100 / 255 },
     0x05: { name: 'coolant', label: 'Coolant', unit: '°C', bytes: 1, tier: 3, decode: (a) => a - 40 },
     0x06: { name: 'stft', label: 'Short fuel trim B1', unit: '%', bytes: 1, tier: 3, decode: (a) => a * 100 / 128 - 100 },

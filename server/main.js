@@ -134,12 +134,14 @@ const voice = new Voice();
 const atlas = new Atlas(cfg, obd);
 const savedRoutes = new Saved(path.join(DATA_DIR, 'routes'));
 /* every drive is recorded: only what the car and the phone really say, never the demo or a pretend drive */
-const trips = cfg.on('TRIP_RECORD') ? new Trips(path.join(DATA_DIR, 'trips'), { log, version: VERSION }) : null;
+const trips = cfg.on('TRIP_RECORD') ? new Trips(path.join(DATA_DIR, 'trips'), { log, version: VERSION, limits: () => ({ redline: rally.set.redline, coolantMax: rally.set.coolantMax, oilMax: rally.set.oilMax }), rated: { city: Number(cfg.FUEL_CITY) || 12.7, highway: Number(cfg.FUEL_HIGHWAY) || 9.4, boost: Number(cfg.BOOST_MAX) || null } }) : null;
+let tripTicks = 0;
 if (trips) trips.ready.then(() => setInterval(() => {
     const now = Date.now(), fresh = {}, live = obd.state === 'live';
     if (live) Object.keys(obd.values).forEach((k) => { if (now - (obd.stamps[k] || 0) < 20000) fresh[k] = obd.values[k]; });
     const g = phone.gpsFresh() && !phone.gps.sim ? phone.gps : null;
     trips.tick({ live, obd: fresh, hud: live ? obdHud : {}, gps: g, gLong: phone.gLong, gLat: phone.gLat });
+    if (++tripTicks % 5 === 0) rally.report = trips.parked();
 }, 100));
 const tripId = (req) => new URL(req.url, 'http://x').searchParams.get('id') || '';
 const tripApi = (f) => async (req, res) => { if (!trips) return json(res, 400, { error: 'recording is off (TRIP_RECORD=0)' }); try { await f(req, res); } catch (e) { json(res, 400, { error: e.message }); } };
@@ -463,6 +465,9 @@ const routes = {
     'POST /api/trips/rename': tripApi(async (req, res) => { const b = await body(req); trips.rename(b.id, b.name); json(res, 200, {}); }),
     'POST /api/trips/delete': tripApi(async (req, res) => { const b = await body(req); trips.remove(b.id); json(res, 200, {}); }),
     'POST /api/trips/end': tripApi(async (req, res) => json(res, 200, { saved: !!(await trips.end()) })),
+    'GET /api/trips/report': tripApi(async (req, res) => { await trips.ready; json(res, 200, trips.report() || {}); }),
+    'GET /api/trips/care': tripApi(async (req, res) => { await trips.ready; json(res, 200, trips.care()); }),
+    'POST /api/trips/baseline': tripApi(async (req, res) => { trips.baseline(); log('info', 'trips: a new normal starts here'); json(res, 200, {}); }),
     'POST /api/trips/clock': tripApi(async (req, res) => { const b = await body(req); trips.clock(b.time); json(res, 200, {}); }),
     /* saved routes */
     'GET /api/routes': (req, res) => json(res, 200, savedRoutes.list()),

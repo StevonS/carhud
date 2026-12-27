@@ -27,6 +27,17 @@
   .trip svg { width: 68px; height: 52px; } .trip b { display: block; font-size: 17px; font-weight: 650; } .trip span { color: var(--ink2); font-size: 14px; }
   .trip .km { text-align: right; font-size: 20px; font-weight: 650; color: var(--text); white-space: nowrap; } .trip .km small { font-size: 13px; color: var(--ink2); font-weight: 500; }
   .day { color: var(--ink2); font-size: 14px; margin: 18px 2px 8px; }
+  .grade { display: grid; grid-template-columns: 52px 1fr 34px; gap: 10px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); min-height: 44px; } summary.grade { list-style: none; } summary.grade::-webkit-details-marker { display: none; }
+  .gd { margin: 0; } .gl { font-size: 28px; font-weight: 700; line-height: 1; } .gn { font-size: 16px; font-weight: 600; } .gm { text-align: right; color: var(--ink2); font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 500; }
+  .grade small, .why small { display: block; color: var(--ink2); font-size: 14px; font-weight: 400; line-height: 1.45; } .grade.none > small { grid-column: 2 / -1; } .none .gl, .none .gn { color: var(--ink2); }
+  .meter { display: block; height: 8px; border-radius: 4px; background: #0e3d7e; margin-top: 8px; overflow: hidden; } .meter i { display: block; height: 100%; border-radius: 4px; background: var(--s1); }
+  .why { padding: 0 0 14px 62px; display: grid; gap: 12px; } .pr { display: grid; grid-template-columns: 1fr 34px; gap: 2px 10px; font-size: 15px; } .pr b { font-weight: 600; } .pr span:nth-child(2) { grid-row: 2; color: var(--ink2); font-size: 14px; }
+  .overall { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 24px; margin: 4px 0 14px; } .overall p { margin: 0; flex: 1; min-width: 220px; }
+  .adv { display: grid; grid-template-columns: 28px 1fr; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); } .adv.plain { grid-template-columns: 1fr; } .cap + .adv { border-top: 0; } .adv b { font-size: 16px; font-weight: 650; } .adv p { margin: 4px 0 0; font-size: 15px; line-height: 1.5; color: #c5cad2; } .area { margin-left: 8px; font-size: 13px; color: var(--ink2); }
+  .ic { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 15px; background: var(--panel2); color: var(--text); } .ic.act { background: var(--warn); color: #0b0b0b; } .ic.good { color: var(--ok); }
+  h3 { font-size: 14px; font-weight: 600; color: var(--ink2); margin: 18px 0 4px; } dl { margin: 8px 0 0; } dl div { padding: 10px 0; border-top: 1px solid var(--line); } dt { font-weight: 600; } dd { margin: 2px 0 0; font-size: 15px; color: #c5cad2; }
+  .alert { border-color: var(--warn); } .alert p { margin: 0; display: flex; gap: 12px; align-items: flex-start; } .alert p + p { margin-top: 10px; }
+  .mark { flex: none; display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: var(--warn); color: #0b0b0b; font-size: 15px; font-weight: 700; align-items: center; justify-content: center; } .tg { display: flex; justify-content: flex-end; align-items: center; gap: 6px; font-size: 16px; } .trip .tg b { font-size: 17px; }
   .live { border-color: var(--ok); }
   .cols { display: grid; gap: 0 12px; } @media (min-width: 900px) { .cols { grid-template-columns: 1fr 1fr; align-items: start; } }
   .cap { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; } .cap .grow { flex: 1; }

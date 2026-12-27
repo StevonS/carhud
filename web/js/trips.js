@@ -22,6 +22,34 @@
   const fail = (e) => { page.replaceChildren(h('div', { class: 'card empty' }, h('b', {}, 'Couldn\'t load this'), h('p', {}, e.message), h('button', { onclick: go }, 'Try again'))); };
   async function get(p) { const r = await api(p); if (r.error) throw new Error(r.error); return r; }
 
+  /* ---------- grades ---------- */
+  const warnings = (a) => (a && a.length ? h('section', { class: 'card alert', role: 'alert' }, a.map((x) => h('p', {}, h('span', { class: 'mark', 'aria-hidden': 'true' }, '!'), x))) : null);
+  function report(g, live) {
+    if (!g) return h('section', { class: 'card muted' }, 'The grades for this trip are being worked out. Come back in a minute.');
+    const row = (i) => {
+      const head = [h('span', { class: 'gl' }, i.mark === null ? '–' : i.grade), h('span', { class: 'gn' }, i.name, i.mark === null ? h('small', {}, i.none) : h('span', { class: 'meter', role: 'img', 'aria-label': i.mark + ' out of 100' }, h('i', { style: 'width:' + i.mark + '%' }))), h('span', { class: 'gm' }, i.mark === null ? '' : String(i.mark))];
+      if (i.mark === null) return h('div', { class: 'grade none' }, head, i.note ? h('small', {}, i.note) : '');
+      return h('details', { class: 'gd' }, h('summary', { class: 'grade' }, head), h('div', { class: 'why' }, i.parts.map((p) => h('div', {}, h('div', { class: 'pr' }, h('b', {}, p.label), h('span', {}, p.value), h('span', { class: 'gm' }, String(p.mark))), p.mark < 80 ? h('small', {}, p.tip) : '')), i.note ? h('small', {}, i.note) : ''));
+    };
+    return h('section', { class: 'card' }, h('div', { class: 'cap' }, h('h2', {}, live ? 'Grades so far' : 'Grades')), g.mark === null ? '' : h('div', { class: 'overall' }, h('div', { class: 'hero' }, g.grade, h('small', {}, g.mark + ' out of 100')), h('p', {}, g.tip)), h('div', {}, g.items.map(row)),
+      h('p', { class: 'note', style: 'font-size:14px' }, 'Tap a grade to see why. Speed never earns marks, and the HUD doesn\'t know the limits. These are guides, not a mechanic\'s inspection.'));
+  }
+
+  /* ---------- looking after the car ---------- */
+  const LEVEL = { act: ['!', 'See to this'], better: ['↗', 'Worth changing'], good: ['✓', 'Keep it up'] };
+  const advice = (i) => h('div', { class: 'adv' }, h('span', { class: 'ic ' + i.level, role: 'img', 'aria-label': LEVEL[i.level][1] }, LEVEL[i.level][0]), h('div', {}, h('b', {}, i.title), h('span', { class: 'area' }, i.area), h('p', {}, i.text)));
+  async function carePage() {
+    const me = ++seq; $('#busy').textContent = 'Loading…';
+    let r; try { r = await get('/api/trips/care'); } catch (e) { if (me === seq) { $('#back').classList.remove('hidden'); fail(e); } return; } finally { if (me === seq) $('#busy').textContent = ''; }
+    if (me !== seq) return;
+    $('#title').textContent = document.title = 'Look after your car'; $('#back').classList.remove('hidden');
+    const groups = ['act', 'better', 'good'].map((l) => [l, r.items.filter((i) => i.level === l)]).filter((g) => g[1].length);
+    page.replaceChildren(h('section', { class: 'card' }, h('h2', {}, 'From your driving'), h('p', { class: 'muted' }, r.items.length ? 'Your last ' + r.trips + (r.trips === 1 ? ' trip, ' : ' trips, ') + n1(r.km) + ' km.' : 'After a few drives, this shows what your own trips say.'), groups.map(([l, a]) => h('div', {}, h('h3', {}, LEVEL[l][1]), a.map(advice)))),
+      h('div', { class: 'cols' }, h('section', { class: 'card' }, h('h2', {}, 'Good habits for this car'), r.habits.map((i) => h('div', { class: 'adv plain' }, h('div', {}, h('b', {}, i.title), h('span', { class: 'area' }, i.area), h('p', {}, i.text))))),
+        h('section', { class: 'card' }, h('h2', {}, 'Upkeep'), h('p', { class: 'muted' }, 'For a 2024 WRX with the CVT. Your warranty and maintenance booklet, and your dealer, go first where they differ.'), h('dl', {}, r.upkeep.map(([a, b]) => h('div', {}, h('dt', {}, a), h('dd', {}, b)))))));
+    scrollTo(0, 0);
+  }
+
   /* ---------- the list ---------- */
   function outline(p) {
     const s = S('svg', { viewBox: '0 0 68 52', 'aria-hidden': 'true' }); if (!p || p.length < 3) return s;
@@ -31,7 +59,7 @@
   }
   async function list(quiet) {
     const me = ++seq; if (!quiet) $('#busy').textContent = 'Loading…';
-    let r; try { r = await get('/api/trips'); } catch (e) { if (me === seq && !quiet) fail(e); return; } finally { if (me === seq) $('#busy').textContent = ''; }
+    let r, tips = null; try { r = await get('/api/trips'); if (r.trips.length) tips = await get('/api/trips/care').catch(() => null); } catch (e) { if (me === seq && !quiet) fail(e); return; } finally { if (me === seq) $('#busy').textContent = ''; }
     if (me !== seq) return;
     $('#title').textContent = 'Trips'; document.title = 'Trips'; $('#back').classList.add('hidden');
     const from = days ? new Date(new Date().setHours(0, 0, 0, 0) - (days - 1) * 864e5).getTime() : 0, shown = r.trips.filter((t) => !days || t.start >= from || !t.clock), out = [];
@@ -44,10 +72,13 @@
     out.push(h('section', { class: 'card' }, h('div', { class: 'hero' }, km(dist), h('small', {}, 'km')),
       facts(fact('Trips', n1(shown.length)), fact('Time driving', dur(sum((t) => t.duration))), withFuel.length ? fact('Fuel', n1(fuel, 1), 'L', withFuel.some((t) => t.fuelEst) ? 'estimated' : '') : null, fd > 1000 ? fact('Average use', n1(fuel / fd * 1e5, 1), 'L/100 km') : null)));
     const dated = shown.filter((t) => t.clock); if (dated.length > 1) out.push(perDay(dated, from));
+    const marked = dated.filter((t) => t.grades && t.grades.mark !== null).slice(0, 20).reverse();
+    if (marked.length > 2) out.push(bars('Grade per trip', 'out of 100', marked.map((t) => ({ v: t.grades.mark, label: t.grades.grade + ', ' + new Date(t.start).toLocaleDateString([], { day: 'numeric', month: 'short' }), short: new Date(t.start).toLocaleDateString([], { day: 'numeric', month: 'short' }) })), 0, 100));
+    { const top = tips ? tips.items.filter((i) => i.level !== 'good').slice(0, 2) : []; out.push(h('section', { class: 'card' }, h('div', { class: 'cap' }, h('h2', {}, 'Look after your car')), top.length ? top.map(advice) : h('p', { class: 'muted' }, 'Nothing in your trips needs changing.'), h('button', { onclick: () => { location.hash = 'care'; } }, 'All tips and upkeep'))); }
     let day = '';
     shown.forEach((t) => {
       const d = t.clock ? dayOf(t.start) : 'Date unknown'; if (d !== day) { day = d; out.push(h('div', { class: 'day' }, d)); }
-      out.push(h('button', { class: 'trip', onclick: () => { location.hash = t.id; } }, outline(t.preview), h('div', {}, h('b', {}, called(t)), h('span', {}, when(t) + ' · ' + dur(t.duration) + (isN(per100(t)) ? ' · ' + n1(per100(t), 1) + ' L/100 km' : ''))), h('div', { class: 'km' }, km(t.dist), h('small', {}, ' km'))));
+      out.push(h('button', { class: 'trip', onclick: () => { location.hash = t.id; } }, outline(t.preview), h('div', {}, h('b', {}, called(t)), h('span', {}, when(t) + ' · ' + dur(t.duration) + (isN(per100(t)) ? ' · ' + n1(per100(t), 1) + ' L/100 km' : ''))), h('div', { class: 'km' }, km(t.dist), h('small', {}, ' km'), t.grades && t.grades.mark !== null ? h('div', { class: 'tg' }, h('b', {}, t.grades.grade), t.grades.alerts ? h('span', { class: 'mark', title: 'Something to look at', role: 'img', 'aria-label': 'Something to look at' }, '!') : '') : '')));
     });
     page.replaceChildren(...out);
   }
@@ -69,11 +100,11 @@
   /** round numbers for an axis */
   function ticks(lo, hi, n) { if (hi - lo < 1e-9) { hi += 1; lo -= lo ? 1 : 0; } const raw = (hi - lo) / n, p = 10 ** Math.floor(Math.log10(raw)), k = [1, 2, 2.5, 5, 10].find((x) => x * p >= raw) * p, out = []; for (let v = Math.floor(lo / k + 1e-9) * k; v < hi + k * 0.999; v += k) out.push(Math.round(v * 1e6) / 1e6); return out; }
   const width = () => Math.max(260, Math.min(page.clientWidth || 360, 1150)), decimals = (t) => Math.max(0, ...t.map((v) => (String(v).split('.')[1] || '').length));
-  function bars(title, unit, list, wide) {
-    const W = (wide || width()) - 34, H = 170, L = 40, B = 24, T = 10, max = Math.max(...list.map((x) => x.v)), ys = ticks(0, max || 1, 3), top = ys[ys.length - 1], y = (v) => T + (H - T - B) * (1 - v / top), slot = (W - L) / list.length, bw = Math.max(2, Math.min(24, slot - 2));
+  function bars(title, unit, list, wide, full) {
+    const W = (wide || width()) - 34, H = 170, L = 40, B = 24, T = 10, max = Math.max(...list.map((x) => x.v)), ys = full ? [0, 50, 100] : ticks(0, max || 1, 3), top = ys[ys.length - 1], y = (v) => T + (H - T - B) * (1 - v / top), slot = (W - L) / list.length, bw = Math.max(2, Math.min(24, slot - 2));
     const read = h('div', { class: 'read' }), svg = S('svg', { viewBox: '0 0 ' + W + ' ' + H, height: H, role: 'group', 'aria-label': title });
     ys.forEach((v) => svg.append(S('line', { x1: L, x2: W, y1: y(v), y2: y(v), stroke: 'var(--grid)' }), S('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end' }, n1(v, decimals(ys)))));
-    const peak = list.reduce((a, x, i) => (x.v > list[a].v ? i : a), 0), show = (x) => read.replaceChildren(h('span', {}, h('b', {}, n1(x.v, x.v < 100 ? 1 : 0) + ' ' + unit), ' ' + x.label + (x.more ? ', ' + x.more : '')));
+    const peak = list.reduce((a, x, i) => (x.v > list[a].v ? i : a), 0), show = (x) => read.replaceChildren(h('span', {}, h('b', {}, n1(x.v, x.v < 100 && !full ? 1 : 0) + ' ' + unit), ' ' + x.label + (x.more ? ', ' + x.more : '')));
     const every = Math.ceil(list.length / Math.max(2, Math.floor((W - L) / 62)));
     list.forEach((x, i) => {
       const cx = L + slot * (i + 0.5), yy = y(x.v), r = Math.min(4, bw / 2, y(0) - yy);
@@ -102,6 +133,7 @@
         st.gDown && st.gDown.min < 0 ? fact('Hardest braking', n1(-st.gDown.min, 2), 'g') : null, st.gUp && st.gUp.max > 0 ? fact('Hardest acceleration', n1(st.gUp.max, 2), 'g') : null, fact('Hardest cornering', mx('gSide', 2), 'g'),
         s.runs[50] ? fact('0 to 50 km/h', n1(s.runs[50], 1), 's', 'best') : null, s.runs[100] ? fact('0 to 100 km/h', n1(s.runs[100], 1), 's', 'best') : null, s.calls ? fact('Co-driver calls', n1(s.calls)) : null)));
 
+    const warn = warnings(r.grades && r.grades.alerts); if (warn) out.unshift(warn); out.push(report(r.grades, r.live));
     /* the cursor every graph and the map share */
     const N = r.t.length, whenBox = h('div', { id: 'when', role: 'status' }); let cur = null;
     const idle = () => { whenBox.textContent = 'Slide along a graph to see that moment everywhere.'; };
@@ -152,11 +184,12 @@
     out.push(h('details', {}, h('summary', {}, 'The numbers in a table'), h('div', { class: 'card scroll' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Reading'), ['Lowest', 'Average', 'Highest'].map((x) => h('th', { class: 'num' }, x)), h('th', {}, ''))),
       h('tbody', {}, r.keys.filter((k) => st[k.key]).map((k) => h('tr', {}, h('td', {}, k.label), ['min', 'avg', 'max'].map((x) => h('td', { class: 'num' }, n1(st[k.key][x], Math.abs(st[k.key].max) < 20 ? 2 : 0))), h('td', { class: 'muted' }, k.unit))))))));
 
+    let sureNew = false; const fresh = h('button', { onclick: async () => { if (!sureNew) { sureNew = true; fresh.textContent = 'Forget what was normal until now?'; setTimeout(() => { sureNew = false; fresh.textContent = 'I changed the car'; }, 6000); return; } await api('/api/trips/baseline', {}); note.textContent = 'Done. Boost and fuel are compared with trips from now on.'; fresh.textContent = 'I changed the car'; sureNew = false; } }, 'I changed the car');
     const note = h('div', { class: 'note', role: 'status', style: 'font-size:14px' }), q = '?id=' + encodeURIComponent(id);
     let sure = false; const del = h('button', { class: 'danger', onclick: async () => { if (!sure) { sure = true; del.textContent = 'Delete it for good?'; setTimeout(() => { sure = false; del.textContent = 'Delete'; }, 5000); return; } const a = await api('/api/trips/delete', { id }); if (a.error) note.textContent = a.error; else location.hash = ''; } }, 'Delete');
     out.push(h('section', { class: 'card' }, h('div', { class: 'tools' },
       h('button', { onclick: async () => { const name = prompt('Name this trip', s.name); if (name === null) return; const a = await api('/api/trips/rename', { id, name }); if (a.error) note.textContent = a.error; else { s.name = name.trim(); $('#title').textContent = document.title = called(s); } } }, 'Rename'),
-      h('a', { class: 'btn', href: '/api/trips/csv' + q, download: 'trip-' + id + '.csv' }, 'Save as spreadsheet (CSV)'), r.track.length > 2 ? h('a', { class: 'btn', href: '/api/trips/gpx' + q, download: 'trip-' + id + '.gpx' }, 'Save the track (GPX)') : '', r.live ? h('button', { onclick: async () => { await api('/api/trips/end', {}); location.hash = ''; } }, 'End this trip now') : del), note));
+      h('a', { class: 'btn', href: '/api/trips/csv' + q, download: 'trip-' + id + '.csv' }, 'Save as spreadsheet (CSV)'), r.track.length > 2 ? h('a', { class: 'btn', href: '/api/trips/gpx' + q, download: 'trip-' + id + '.gpx' }, 'Save the track (GPX)') : '', r.live ? h('button', { onclick: async () => { await api('/api/trips/end', {}); location.hash = ''; } }, 'End this trip now') : del, fresh), note));
     page.replaceChildren(...out); if (!quiet) scrollTo(0, 0); links.forEach((f) => f(null));
   }
 
@@ -195,9 +228,9 @@
   }
 
   /* ---------- finding the way ---------- */
-  function go() { clearInterval(timer); const id = location.hash.slice(1); if (id) detail(id); else { list(); timer = setInterval(() => { if (!document.hidden && !page.contains(document.activeElement)) list(true); }, 5000); } }
+  function go() { clearInterval(timer); const id = location.hash.slice(1); if (id === 'care') carePage(); else if (id) detail(id); else { list(); timer = setInterval(() => { if (!document.hidden && !page.contains(document.activeElement)) list(true); }, 5000); } }
   $('#back').onclick = () => { location.hash = ''; };
   window.addEventListener('hashchange', go);
-  let lastW = innerWidth; window.addEventListener('resize', () => { if (Math.abs(innerWidth - lastW) > 40) { lastW = innerWidth; const id = location.hash.slice(1); if (id) detail(id, true); else list(true); } });
+  let lastW = innerWidth; window.addEventListener('resize', () => { if (Math.abs(innerWidth - lastW) > 40) { lastW = innerWidth; const id = location.hash.slice(1); if (id === 'care') return; if (id) detail(id, true); else list(true); } });
   api('/api/trips/clock', { time: Date.now() }).catch(() => {}).then(go);          // the Pi has no clock of its own
 })();

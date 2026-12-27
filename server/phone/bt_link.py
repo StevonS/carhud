@@ -32,7 +32,7 @@ MORE, OPEN, DATA, CLOSE, PING = 0x8000, 0x4000, 0x2000, 0x1000, 0x0800
 QUIET = 30      # seconds without a sign of life from an app that sends them
 PIECE = 8192
 LIMIT = 20_000_000
-ALLOWED = re.compile(r'^(GET|POST) /api/(rally(/page|/timer/reset|/say|/calls)?(\?ulaw=1)?|setting|phone/(gps|roads|gmaps))$')
+ALLOWED = re.compile(r'^(GET|POST) /api/(rally(/page|/timer/reset|/say|/calls)?(\?ulaw=1)?|setting|trips/report|phone/(gps|roads|gmaps))$')
 RECORD = '''<?xml version="1.0" encoding="UTF-8" ?>
 <record>
   <attribute id="0x0001"><sequence><uuid value="%s"/></sequence></attribute>
