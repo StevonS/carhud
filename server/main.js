@@ -389,6 +389,11 @@ function systemInfo(cb) {
     });
 }
 
+/** `carhud wifi password` can change it while we run */
+function apPassword() {
+    try { const m = fs.readFileSync(cfg.file, 'utf8').match(/^PHONE_AP_PASSWORD=(.*)$/gm); if (m) return m[m.length - 1].slice(18).trim().replace(/^(["'])(.*)\1$/, '$2'); } catch (e) { /* no file: what we started with */ }
+    return cfg.PHONE_AP_PASSWORD;
+}
 function runDetached(cmd, args, env) {
     const p = spawn(cmd, args, { detached: true, stdio: 'ignore', env: Object.assign({}, process.env, env || {}) });
     p.on('error', (e) => log('error', cmd + ': ' + e.message));
@@ -626,7 +631,7 @@ const SYSTEM_ACTIONS = /^POST \/api\/(system\/|atlas\/|lcd\/(setup|off)$)/;
 function phoneConfig() {
     return { name: cfg.PHONE_NAME, httpsPort: tlsOk ? Number(cfg.PHONE_HTTPS_PORT) : null, httpPort: cfg.port,
         geocoder: cfg.PHONE_GEOCODER_URL, version: VERSION, appVersion: APP_VERSION, router: cfg.PHONE_ROUTER_URL, roads: cfg.PHONE_ROADS_URL, hostname: os.hostname(),
-        ap: cfg.PHONE_AP, apSsid: cfg.PHONE_AP_SSID, apPassword: cfg.PHONE_AP_PASSWORD };
+        ap: cfg.PHONE_AP, apSsid: cfg.PHONE_AP_SSID, apPassword: apPassword() };
 }
 
 const handler = async (req, res) => {

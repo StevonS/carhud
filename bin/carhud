@@ -40,6 +40,7 @@ const HELP = `carhud: control the car HUD
   carhud wifi hotspot [min]     switch to the car hotspot (min: back to home Wi-Fi after that long)
   carhud wifi hotspot 10 open   a test hotspot with no password (rules out password problems)
   carhud wifi home              back to home Wi-Fi
+  carhud wifi password          choose a new password for the car hotspot
   carhud wifi log               what happened: why a switch failed, each phone's attempt to join
   carhud nav test [kmh]|stop|end   a test route where you are and a pretend drive along it
   carhud watch                  live values, refreshed (Ctrl+C to stop)

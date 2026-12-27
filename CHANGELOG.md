@@ -1,5 +1,9 @@
 # Changelog
 
+## RallyHUD 1.12.0
+- The installer first asks for the password of the car's Wi-Fi hotspot. An update asks once too, if you never chose one. Enter keeps the current one, or makes one up.
+- `carhud wifi password` changes it at any time.
+
 ## RallyHUD 1.11.0
 - **Wi-Fi switches by itself, all the time.** The Pi uses home Wi-Fi when it's there and its own CarHUD hotspot when it isn't, and looks for home once a minute while the hotspot runs. Before, it decided once in the first minute after starting: seen in the driveway, home Wi-Fi was then gone for good on the road.
 - Fixed: a hotspot password that can't work (under 8 or over 63 characters) left the Pi without any hotspot, also at the next start. It now gets a working one, which the update prints.

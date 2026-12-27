@@ -31,6 +31,17 @@ remember() { [ -f "$STATE/$1.new" ] && mv "$STATE/$1.new" "$STATE/$1"; true; }
 echo unfinished > "$STATE/applied"      # until the last line below: `carhud update` then knows to do it again
 echo "RallyHUD $VERSION: $MODE for user '$USER_NAME' from $DIR ($(date))"
 
+# The car Wi-Fi's password: asked first, so the rest can run by itself. An update asks once, if you never chose one
+# shellcheck source=system/wifi-password.sh
+. "$DIR/system/wifi-password.sh"
+conf_get() { { sed -n "s/^$1=//p" "$CONF" 2>/dev/null || true; } | tail -n1 | sed -e 's/\r$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; }
+WIFI_NEW=
+if { [ "$MODE" = install ] || [ ! -f "$STATE/wifi-asked" ]; } && [ "$(conf_get PHONE_AP)" != off ] && wifi_can_ask; then
+    step "The car Wi-Fi's password"
+    NAME=$(conf_get PHONE_AP_SSID); NOW=$(conf_get PHONE_AP_PASSWORD); [ -z "$(wifi_password_problem "$NOW")" ] || NOW=
+    if wifi_ask_password "${NAME:-CarHUD}" "$NOW"; then touch "$STATE/wifi-asked"; fi
+fi
+
 # ---------------------------------------------------------------------------------------------
 step "1/9  System packages"
 PKGS="xserver-xorg xinit x11-xserver-utils xinput lightdm lightdm-gtk-greeter openbox obconf tint2 pcmanfm lxterminal mousepad hostapd
@@ -108,7 +119,6 @@ else:
 open(conf, 'w').write(have)
 PY
 fi
-conf_get() { sed -n "s/^$1=//p" "$CONF" | tail -n1 | sed -e 's/\r$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; }
 USER_APPS=$(conf_get USER_APPS_DIR); USER_APPS=${USER_APPS:-$USER_HOME/carhud-apps}
 MEDIA=$(conf_get MEDIA_DIR); MEDIA=${MEDIA:-$USER_HOME/Music}
 
@@ -204,6 +214,7 @@ systemctl enable carhud-audio >/dev/null 2>&1 || true
 # so an SSH session over Wi-Fi stays up. PHONE_AP=auto: used when no known Wi-Fi is in range.
 AP_MODE=$(conf_get PHONE_AP); AP_MODE=${AP_MODE:-auto}
 AP_SSID=$(conf_get PHONE_AP_SSID); AP_SSID=${AP_SSID:-CarHUD}
+if [ -n "$WIFI_NEW" ]; then wifi_save_password "$CONF" "$WIFI_NEW"; echo "hotspot password saved"; fi
 AP_PASS=$(conf_get PHONE_AP_PASSWORD)
 if [ -z "$AP_PASS" ]; then
     AP_PASS=$(tr -dc 'a-km-z2-9' < /dev/urandom | head -c 10 || true)
@@ -212,11 +223,11 @@ if [ -z "$AP_PASS" ]; then
 fi
 # Wi-Fi passwords are 8 to 63 plain characters. One that can't work gets replaced (yours stays in the file, commented
 # out): without a hotspot there's no way in when home Wi-Fi isn't around
-if [ ${#AP_PASS} -lt 8 ] || [ ${#AP_PASS} -gt 63 ] || printf '%s' "$AP_PASS" | LC_ALL=C grep -q '[^ -~]'; then
+if [ -n "$(wifi_password_problem "$AP_PASS")" ]; then
     N=${#AP_PASS}; AP_PASS=$(tr -dc 'a-km-z2-9' < /dev/urandom | head -c 10 || true)
     sed -i 's/^PHONE_AP_PASSWORD=/# not usable: 8 to 63 plain characters. PHONE_AP_PASSWORD=/' "$CONF"; echo "PHONE_AP_PASSWORD=$AP_PASS" >> "$CONF"
     echo "NOTE: your hotspot password was $N characters long; it has to be 8 to 63 plain letters, digits or symbols."
-    echo "      The hotspot now uses a new one: $AP_PASS   (to choose your own: sudo nano $CONF, then carhud update --force)"
+    echo "      The hotspot now uses a new one: $AP_PASS   (to choose your own: carhud wifi password)"
 fi
 if command -v nmcli >/dev/null && systemctl is-active --quiet NetworkManager; then
     WIFI_IF=$(nmcli -t -f DEVICE,TYPE device | awk -F: '$2=="wifi"{print $1; exit}')

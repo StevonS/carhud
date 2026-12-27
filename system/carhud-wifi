@@ -5,6 +5,7 @@
 #                                          open: a test hotspot named "<name>-test" with no password
 #   carhud-wifi home                       back to the Wi-Fi network the Pi was on before
 #   carhud-wifi status                     what the Wi-Fi is doing, the hotspot's real settings and password
+#   carhud-wifi password                   asks for a new password for the hotspot, and uses it from then on
 #   carhud-wifi log                        what happened, including each phone's attempt to join
 #   carhud-wifi watch                      runs all the time (carhud-wifi-auto.service). PHONE_AP=auto: home Wi-Fi when
 #                                          it's there, the hotspot when it isn't, looking for home once a minute.
@@ -334,6 +335,29 @@ case "${1:-status}" in
         echo "If the hotspot doesn't start, the Pi goes back within a minute. Afterwards: carhud wifi log"
         systemd-run --quiet --collect --unit=carhud-wifi-switch "$SELF" _switch "$MIN" "$MODE"
         ;;
+    password)
+        . "$(dirname "$SELF")/wifi-password.sh"
+        wifi_can_ask || { echo "run this in a terminal: it asks for the password"; exit 1; }
+        [ -z "$(wifi_password_problem "$PASS")" ] || PASS=
+        wifi_ask_password "$SSID" "$PASS" || exit 1
+        [ -n "$WIFI_NEW" ] || [ -n "$PASS" ] || WIFI_NEW=$(tr -dc 'a-km-z2-9' < /dev/urandom | head -c 10)
+        touch "$STATE/wifi-asked"
+        if [ -z "$WIFI_NEW" ] || [ "$WIFI_NEW" = "$PASS" ]; then echo "Kept as it was."; exit 0; fi
+        wifi_save_password "$CONF" "$WIFI_NEW" || { echo "couldn't write $CONF"; exit 1; }
+        has_con "$CON" && nmcli connection modify "$CON" 802-11-wireless-security.psk "$WIFI_NEW" >/dev/null 2>&1
+        log "the hotspot has a new password"
+        echo "Saved. \"$SSID\" now uses: $WIFI_NEW"
+        echo "Phones and laptops that know the old one: forget \"$SSID\" there and join again."
+        # the watcher read the old one when it started; the hotspot itself, if it's on, starts again with the new one
+        systemctl is-active --quiet carhud-wifi-auto && systemctl restart carhud-wifi-auto
+        if ap_on && [ "$(cat "$RUN/hotspot")" = "$SSID" ]; then
+            echo "The hotspot restarts now. If you're connected through it, this drops: join again with the new password."
+            systemd-run --quiet --collect --on-active=2 --unit=carhud-wifi-renew "$SELF" _renew
+        fi
+        ;;
+    _renew)
+        lock; start_ap || rm -f "$RUN/hotspot" "$RUN/manual"; unlock
+        ;;
     _switch)
         MIN=${2:-0}; MODE=${3:-}
         PROFILE=$CON; [ "$MODE" = open ] && PROFILE=$TEST
@@ -374,5 +398,5 @@ case "${1:-status}" in
         while :; do watch_once; sleep 5; done
         ;;
     *)
-        echo "usage: carhud-wifi hotspot [minutes] [open] | home | status | log | watch"; exit 1;;
+        echo "usage: carhud-wifi hotspot [minutes] [open] | home | password | status | log | watch"; exit 1;;
 esac

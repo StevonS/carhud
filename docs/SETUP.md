@@ -92,17 +92,18 @@ Soldering iron and solder · multimeter · wire stripper and crimper · heat gun
    sudo bash /opt/carhud/install.sh
    sudo reboot
    ```
+   It first asks for a password for the Pi's own Wi-Fi, **CarHUD**: 8 to 63 letters, digits or symbols. Press Enter to have one made up. After that it runs by itself.
 4. After the reboot, check it's running and get the addresses:
    ```
    carhud status
    carhud url
    ```
    The control panel is at `http://carhud.local/` from any device on the same Wi-Fi.
-5. Note the car hotspot's password. It's made up randomly at install, different on every Pi:
+5. To see the car hotspot's password again:
    ```
    carhud wifi
    ```
-   To choose your own, set `PHONE_AP_PASSWORD=` (8–63 characters) in `/etc/carhud.conf`.
+   To change it: `carhud wifi password`.
 
 Updating later is always `carhud update`. Your settings in `/etc/carhud.conf` are kept.
 
@@ -342,7 +343,7 @@ To update it, install the new file over the old one; if Android refuses, uninsta
 The Pi takes care of this by itself, all the time:
 
 - **A Wi-Fi network it knows is there:** it uses that. A phone hotspot with your home network's name and password counts as home.
-- **None is there for about 45 seconds:** it starts its own hotspot, **CarHUD**. `carhud wifi` shows the password. Join it and open `http://10.42.0.1/`, or `ssh` to `10.42.0.1`.
+- **None is there for about 45 seconds:** it starts its own hotspot, **CarHUD**. `carhud wifi` shows the password, `carhud wifi password` changes it. Join it and open `http://10.42.0.1/`, or `ssh` to `10.42.0.1`.
 - **While the hotspot runs,** it looks for a known network once a minute and switches to it. If somebody is using the hotspot, they get 5 minutes first.
 - **If joining fails,** the hotspot comes back and it tries again 5 minutes later.
 

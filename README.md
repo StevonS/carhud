@@ -144,7 +144,7 @@ carhud phone                      Bluetooth phone, music, GPS, route
 carhud pair                       let a new phone pair (3 min), shows how it goes
 carhud phone --check              why Bluetooth / pairing isn't working
 carhud play|pause|next|prev
-carhud wifi [hotspot [min] [open]|home|log]
+carhud wifi [hotspot [min] [open]|home|password|log]
 carhud nav test [kmh]|stop|end    a test route and a pretend drive
 carhud update
 ```
