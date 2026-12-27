@@ -54,6 +54,9 @@ function gitHead(dir) {
 }
 let VERSION = '?';
 try { VERSION = fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim(); } catch (e) { /* none */ }
+// the Android app that goes with this version, so an older one on the phone can say so
+let APP_VERSION = '';
+try { APP_VERSION = /versionName="([\d.]+)"/.exec(fs.readFileSync(path.join(ROOT, 'android', 'AndroidManifest.xml'), 'utf8'))[1]; } catch (e) { /* none */ }
 const BUILD = VERSION + '-' + gitHead(ROOT) + '-' + Date.now().toString(36);    // displays reload when this changes
 
 /* ---------- persistent state ---------- */
@@ -421,7 +424,7 @@ const routes = {
     },
     'POST /api/app/restart': async (req, res) => { const b = await body(req); json(res, 200, { ok: true }); rally.restart('restart requested'); },
     /* the rally HUD: pages, trip timer, a sample of the voice, demo switches */
-    'GET /api/rally': (req, res) => json(res, 200, Object.assign(rally.frame(rally._where(Date.now(), rally.values.speed || 0)), { pages: PAGES, voices: rally.voices, settings: rally.set, road: rally.sent && rally.roadMsg.road })),
+    'GET /api/rally': (req, res) => json(res, 200, Object.assign(rally.frame(rally._where(Date.now(), rally.values.speed || 0)), { hudVersion: VERSION, appVersion: APP_VERSION, pages: PAGES, voices: rally.voices, settings: rally.set, road: rally.sent && rally.roadMsg.road })),
     'POST /api/rally/page': async (req, res) => { const b = await body(req); try { if (b.page) rally.setSetting('page', b.page); else rally.turnPage(b.by === -1 ? -1 : 1); json(res, 200, { page: rally.set.page }); } catch (e) { json(res, 400, { error: e.message }); } },
     'POST /api/rally/timer/reset': (req, res) => { rally.resetTimer(); json(res, 200, {}); },
     'POST /api/rally/say': (req, res) => { speak(['three left', 'into two right', '200']); json(res, 200, {}); },
@@ -590,7 +593,7 @@ const routes = {
 const SYSTEM_ACTIONS = /^POST \/api\/(system\/|atlas\/|lcd\/(setup|off)$)/;
 function phoneConfig() {
     return { name: cfg.PHONE_NAME, httpsPort: tlsOk ? Number(cfg.PHONE_HTTPS_PORT) : null, httpPort: cfg.port,
-        geocoder: cfg.PHONE_GEOCODER_URL, router: cfg.PHONE_ROUTER_URL, roads: cfg.PHONE_ROADS_URL, hostname: os.hostname(),
+        geocoder: cfg.PHONE_GEOCODER_URL, version: VERSION, appVersion: APP_VERSION, router: cfg.PHONE_ROUTER_URL, roads: cfg.PHONE_ROADS_URL, hostname: os.hostname(),
         ap: cfg.PHONE_AP, apSsid: cfg.PHONE_AP_SSID, apPassword: cfg.PHONE_AP_PASSWORD };
 }
 

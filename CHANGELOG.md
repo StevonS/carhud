@@ -1,5 +1,8 @@
 # Changelog
 
+## RallyHUD 1.6.0
+- Version numbers: in the Android app (3.1, which also says when a newer one is available), on the HUD for 10 seconds after it starts, on the phone page, and `carhud version`.
+
 ## RallyHUD 1.5.0
 - The Android app (3.0) talks to the Pi over Bluetooth, so the phone's Wi-Fi is free for wireless Android Auto: no cable, no hotspot to join. Wi-Fi still works as a fallback.
 - The Pi no longer opens an audio connection to a phone that has the app, so its music stays with the car.

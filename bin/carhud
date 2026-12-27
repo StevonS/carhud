@@ -23,6 +23,7 @@ const HELP = `carhud: control the car HUD
                                 (rpm speed gear coolant oil boost torque pedal gLong gLat afr fuel knock burn)
   carhud reset                  manual values back to defaults
   carhud page [name|next|prev]  map | codriver | engine | timer | grip | night
+  carhud version                the HUD's version, and the Android app that goes with it
   carhud say                    hear the co-driver's voice (voices: carhud setting voiceId ross|drew|maya|tess)
   carhud timer reset            start the trip timer again
   carhud atlas [start]          is Atlas installed / open it on the desk screen (parked only)
@@ -95,7 +96,7 @@ async function main() {
         case undefined: case 'help': case '-h': case '--help': process.stdout.write(HELP); return;
         case 'status': {
             const [s, v] = await Promise.all([get('/api/state'), get('/api/values')]);
-            console.log('CarHUD ' + s.version + '   HUD app: ' + s.app);
+            console.log('RallyHUD ' + s.version + '   HUD app: ' + s.app);
             console.log('source: ' + s.source + (s.auto ? ' (auto)' : ''));
             console.log('OBD: ' + s.obd.state + (s.obd.detail ? ' (' + s.obd.detail + ')' : ''));
             console.log(valuesLine(v));
@@ -119,6 +120,9 @@ async function main() {
         case 'page': {
             const p = args[0], r = await post('/api/rally/page', !p || p === 'next' ? { by: 1 } : p === 'prev' ? { by: -1 } : { page: p });
             if (r.error) throw new Error(r.error); console.log('page: ' + r.page); return;
+        }
+        case 'version': case '--version': {
+            const r = await get('/api/rally'); console.log('RallyHUD ' + r.hudVersion + '   Android app: ' + r.appVersion); return;
         }
         case 'say': await post('/api/rally/say', {}); return;
         case 'timer': await post('/api/rally/timer/reset', {}); console.log('trip timer reset'); return;

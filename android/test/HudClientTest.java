@@ -24,6 +24,8 @@ public class HudClientTest {
         HudClient c = new HudClient("127.0.0.1:1", a[0]);
         HudClient.Opener o = new HudClient.Opener() { public HttpURLConnection open(URL u) throws java.io.IOException { return (HttpURLConnection) u.openConnection(Proxy.NO_PROXY); } };
         c.refresh(o); check(!c.page.isEmpty(), "reads the page: " + c.page);
+        check(c.hudVersion.matches("\\d+\\.\\d+\\.\\d+") && c.appVersion.matches("\\d+\\.\\d+"), "reads the versions: HUD " + c.hudVersion + ", app " + c.appVersion);
+        check(HudClient.newer("3.10", "3.9") && !HudClient.newer("3.1", "3.1") && !HudClient.newer("", "3.1") && HudClient.newer("4.0", "3.9.2"), "knows which version is newer");
         for (String p : HudClient.PAGES) { c.setPage(o, p); HudClient d = new HudClient(a[0]); d.refresh(o); check(d.page.equals(p), "switches to " + HudClient.nameOf(p)); }
         c.turn(o, 1); check(c.page.equals("map"), "next wraps round to Map"); c.turn(o, -1); check(c.page.equals("night"), "previous goes back to Night");
         c.setVoice(o, false); c.voice = true; c.refresh(o); check(!c.voice, "voice off"); c.setVoice(o, true); c.voice = false; c.refresh(o); check(c.voice, "voice on");

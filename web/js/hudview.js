@@ -18,6 +18,7 @@
     set(k, v) { this.opts[k] = v; }
     message(m) {
       if (m.t === 'road') { this.road = m.road && Object.assign(m.road, { line: Pacenotes.line(m.road.pts) }); return; }
+      if (m.t === 'hello') { this.version = m.version; this.until = performance.now() + 10000; return; }
       if (m.t === 'navicon') { const i = new Image(); i.onload = () => { this.hud.icon = { id: m.id, img: i }; }; i.src = m.src; return; }
       if (m.t !== 'rally') return;
       this.frame = m; this.got = performance.now(); this._m++; this._b += JSON.stringify(m).length;
@@ -27,6 +28,7 @@
       if (!this.frame) return;
       const age = t - this.got, f = Object.assign({}, this.frame); this.stats.age = Math.max(0, Math.round(age));
       f.road = this.road;
+      if (this.version && t < this.until) f.about = 'RallyHUD ' + this.version;       // for the first seconds after it starts
       if (f.at !== null && f.road) f.at = Math.min(f.at + f.speed / 3.6 * Math.min(age, 300) / 1000, f.road.length);
       this.hud.draw(f); this._n++;
       if (this.opts.backdrop) { const g = this.canvas.getContext('2d'); g.save(); g.globalCompositeOperation = 'destination-over'; const s = g.createLinearGradient(0, 0, 0, 480); s.addColorStop(0, '#3a4654'); s.addColorStop(0.45, '#77706a'); s.addColorStop(0.46, '#2c3230'); s.addColorStop(1, '#1c1f22'); g.fillStyle = s; g.fillRect(0, 0, 800, 480); g.restore(); }

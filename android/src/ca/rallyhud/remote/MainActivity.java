@@ -19,7 +19,8 @@ public class MainActivity extends Activity {
     private Button speak, maps, where, bt;
     private boolean wasUp;
     private Hud hud0() { return Hud.get(this); }
-    private TextView whereNote;
+    private TextView whereNote, version;
+    private String mine() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (android.content.pm.PackageManager.NameNotFoundException e) { return "?"; } }
     private final android.os.Handler ui = new android.os.Handler();
     private final Runnable tick = new Runnable() { @Override public void run() { labels(); ui.postDelayed(this, 1500); } };
     private final Button[] pages = new Button[HudClient.PAGES.length];
@@ -29,6 +30,7 @@ public class MainActivity extends Activity {
         final int pad = (int) (18 * getResources().getDisplayMetrics().density);
         LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL); col.setPadding(pad, pad * 3, pad, pad * 3);
         text(col, "RallyHUD", 30, Color.WHITE);
+        version = text(col, "App " + mine(), 15, 0xFFC5CDD4);
         status = text(col, "Looking for the HUD...", 17, 0xFFFFD21F);
         for (int i = 0; i < pages.length; i++) {
             final String id = HudClient.PAGES[i];
@@ -89,6 +91,8 @@ public class MainActivity extends Activity {
     private void go(Hud.Job job) {
         final Hud hud = Hud.get(this);
         hud.run(job, new Hud.Done() { @Override public void done(boolean ok) {
+            String hv = hud.client.hudVersion, av = hud.client.appVersion;
+            version.setText("App " + mine() + (hv.length() > 0 ? "  ·  HUD " + hv : "") + (HudClient.newer(av, mine()) ? "\nApp " + av + " is available: get it from the phone page." : HudClient.newer(mine(), av) && av.length() > 0 ? "\nThe HUD is older than this app: run carhud update on the Pi." : ""));
             status.setText(ok ? "Connected over " + (hud.overBluetooth() ? "Bluetooth" : "Wi-Fi") + ". Showing " + HudClient.nameOf(hud.client.page) + "." : "Can't reach the HUD yet.");
             for (int i = 0; i < pages.length; i++) pages[i].setText((ok && HudClient.PAGES[i].equals(hud.client.page) ? "● " : "") + HudClient.NAMES[i]);
         } });

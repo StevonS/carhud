@@ -20,6 +20,14 @@ public class HudClient {
     private volatile String good;
     public volatile String page = "";
     public volatile boolean voice = true;
+    /** the HUD's own version, and the app version that goes with it */
+    public volatile String hudVersion = "", appVersion = "";
+    /** is `a` newer than `b`? 3.10 is newer than 3.9 */
+    public static boolean newer(String a, String b) {
+        String[] x = a.split("\\."), y = b.split("\\.");
+        try { for (int i = 0; i < Math.max(x.length, y.length); i++) { int p = i < x.length ? Integer.parseInt(x[i]) : 0, q = i < y.length ? Integer.parseInt(y[i]) : 0; if (p != q) return p > q; } } catch (NumberFormatException e) { /* not a version */ }
+        return false;
+    }
 
     /** the Bluetooth line, when it's up: goes before Wi-Fi, which wireless Android Auto needs for itself */
     public volatile Tunnel tunnel;
@@ -32,6 +40,9 @@ public class HudClient {
     public void refresh(Opener o) throws IOException {
         String s = call(o, "GET", "/api/rally", null);
         String p = find(s, "\"page\":\"([a-z]+)\""), v = find(s, "\"voice\":(true|false)");
+        String hv = find(s, "\"hudVersion\":\"([\\d.]+)\""), av = find(s, "\"appVersion\":\"([\\d.]+)\"");
+        if (hv != null) hudVersion = hv;
+        if (av != null) appVersion = av;
         if (p != null) page = p;
         if (v != null) voice = v.equals("true");
     }

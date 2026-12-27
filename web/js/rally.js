@@ -44,6 +44,7 @@
       this.shift(s);
       this.speed(s, care);
       this[this.page](s, next, dist, care);
+      if (s.about) this.text(s.about, 34, 458, 26, D, 'left', 600);
       this.alerts(s, next, care);
     }
 

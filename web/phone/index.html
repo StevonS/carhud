@@ -108,6 +108,8 @@
   <div class="note" id="savedNote">A saved route is followed exactly: leaving it doesn't plan a new one.</div>
 </section>
 
+<div class="note" id="ver" style="text-align:center;margin:18px 0"></div>
+
 <script src="/js/carhud.js"></script>
 <script src="/js/navicon.js"></script>
 <script src="/js/pairing.js"></script>
@@ -128,7 +130,7 @@
       else $('#secureLink').textContent = '(the Pi has no certificate yet: run carhud update)';
     });
   }
-  api('/api/phone/config').then((c) => { Object.assign(cfg, c); });
+  api('/api/phone/config').then((c) => { Object.assign(cfg, c); $('#ver').textContent = 'RallyHUD ' + c.version; $('#apk').textContent = $('#apk').textContent.replace('Android app', 'Android app ' + c.appVersion); });
 
   const link = connect({}, {
     open: () => { if (speaks) tellSpeaks(); roadsAt = null; loadSaved(); $('#link').className = 'pill ok'; $('#link').textContent = 'connected'; },
