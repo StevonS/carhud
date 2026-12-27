@@ -21,6 +21,10 @@ public class HudClient {
     public volatile String page = "";
     public volatile boolean voice = true;
 
+    /** the Bluetooth line, when it's up: goes before Wi-Fi, which wireless Android Auto needs for itself */
+    public volatile Tunnel tunnel;
+    private Tunnel line() { Tunnel t = tunnel; return t != null && t.alive() ? t : null; }
+
     public HudClient(String... hosts) { this.hosts = hosts; }
 
     public static String nameOf(String page) { for (int i = 0; i < PAGES.length; i++) if (PAGES[i].equals(page)) return NAMES[i]; return ""; }
@@ -49,6 +53,8 @@ public class HudClient {
     public interface Ear { void hear(boolean urgent, int rate, byte[] pcm); void open(); }
     /** listens to the co-driver until the connection drops */
     public void listen(Opener o, Ear ear) throws IOException {
+        Tunnel t = line();
+        if (t != null) { ear.open(); t.listen(ear); return; }
         refresh(o);                                                  // finds the address that works
         String h = good; if (h == null) throw new IOException("no address");
         HttpURLConnection c = o.open(new URL("http://" + h + "/api/rally/calls"));
@@ -75,7 +81,11 @@ public class HudClient {
     private static String find(String s, String re) { Matcher m = Pattern.compile(re).matcher(s); return m.find() ? m.group(1) : null; }
 
     /** the address that worked last time first, then the others */
-    private synchronized String call(Opener o, String method, String path, String body) throws IOException {
+    private String call(Opener o, String method, String path, String body) throws IOException {
+        Tunnel t = line();
+        return t != null ? t.call(method, path, body, body != null && body.length() > 100000 ? 60000 : 5000) : wifi(o, method, path, body);
+    }
+    private synchronized String wifi(Opener o, String method, String path, String body) throws IOException {
         IOException last = null;
         if (good != null) try { return one(o, good, method, path, body); } catch (IOException e) { last = e; good = null; }
         for (String h : hosts) try { String r = one(o, h, method, path, body); good = h; return r; } catch (IOException e) { last = e; }

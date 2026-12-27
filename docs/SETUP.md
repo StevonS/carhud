@@ -301,13 +301,20 @@ Pick a bolt that goes into bare body metal near the fuse box or behind the dash.
 
 ### Android Auto and the HUD on the same phone
 
-Wireless Android Auto uses the phone's Wi-Fi for the car's screen, so the phone can't also be on the Pi's hotspot. Then the HUD gets no GPS, route or page changes from it.
+**All wireless (recommended).** The RallyHUD Android app reaches the Pi over Bluetooth, and the phone's Wi-Fi stays free for wireless Android Auto.
 
-1. Plug the phone into the car's front USB port. Android Auto then runs over the cable.
-2. If the phone still goes wireless, turn off **Wireless Android Auto** in the phone's Android Auto settings.
-3. Join the **CarHUD** Wi-Fi. If the phone warns that it has no internet, choose to stay connected.
-4. In the RallyHUD app, tap **Share location** and allow precise location. Do this once: it keeps running with the screen off, waits quietly when you're away from the car and uses GPS only while it can reach the Pi. After restarting the phone, open the app once. Without the app (or on an iPhone), use **Share location** on the phone page and keep that page on the screen.
-5. To hear the co-driver through the car's speakers, install the RallyHUD app (below). It plays the calls as directions, and the music goes down while they're spoken. Without the app (or on an iPhone), tap **Play calls on this phone** on the phone page instead; that doesn't turn the music down.
+1. Install the app (next section), at home.
+2. On the Pi, run `carhud pair` (or desk → Phone → Pair a phone). In the phone's Bluetooth settings, pick **CarHUD** and confirm the code within two minutes. If it was paired before, that's enough.
+3. Tap the gear next to CarHUD in the phone's Bluetooth settings and turn off **Media audio** and **Phone calls**, so those stay with the car.
+4. Open the app and allow Bluetooth ("Nearby devices"). It should say *Connected over Bluetooth*. Turn on **Share location** there too.
+5. In the car, pair the phone with the car's own Bluetooth and accept Android Auto. Turn on **Wireless Android Auto** in the phone's Android Auto settings.
+6. Remove (forget) the CarHUD Wi-Fi on the phone, or turn off its auto-connect: if the phone joins it, wireless Android Auto can't start.
+
+After that nothing needs doing: getting in the car connects both. The phone page (planning a route in RallyHUD, saved routes) still needs the CarHUD Wi-Fi or your home Wi-Fi. Google Maps' directions don't.
+
+**With a cable.** Plug the phone into the car's USB port with a cable that carries data, turn off Wireless Android Auto, and join the CarHUD Wi-Fi if you don't use Bluetooth.
+
+The app plays the co-driver as directions, and the music goes down while it speaks. Without the app (or on an iPhone), use **Share location** and **Play calls on this phone** on the phone page and keep it open.
 
 If the location stops after a while with the screen off, the phone is closing the app to save battery: Settings → Apps → RallyHUD → Battery → **Unrestricted**.
 
@@ -318,13 +325,13 @@ If the voice is too quiet: **Co-driver → Volume** on the phone page goes to 15
 **RallyHUD** for Android puts the six pages, voice on/off and timer reset on the car's touchscreen through Android Auto. Android Auto treats it as a music app, because those are the ones it lets you install yourself; it plays nothing.
 
 1. On the phone, open `http://carhud.local:8078/phone/rallyhud-remote.apk` (in the car: `http://10.42.0.1/phone/rallyhud-remote.apk`), allow the browser to install apps, and install it.
-2. Open RallyHUD once while on the CarHUD Wi-Fi. It should say *Connected*.
+2. Open RallyHUD once near the Pi. It should say *Connected*.
 3. In the phone's Settings, open **Android Auto**, scroll to **Version** and keep tapping it until it offers developer settings. Accept.
 4. Three dots at the top → **Developer settings** → turn on **Unknown sources**.
-5. In **Customize launcher**, tick RallyHUD. Unplug the phone from the car and plug it back in.
+5. In **Customize launcher**, tick RallyHUD. Disconnect the phone from the car and connect it again.
 6. On the car's screen, open RallyHUD from the apps.
 
-It needs the CarHUD Wi-Fi, so Android Auto has to run over the cable (above). To update it, install the new file over the old one; if Android refuses, uninstall the old one first (it keeps no data). Its code and build script are in `android/`.
+To update it, install the new file over the old one; if Android refuses, uninstall the old one first (it keeps no data). Its code and build script are in `android/`.
 
 ### Google Maps directions on the HUD (Android)
 

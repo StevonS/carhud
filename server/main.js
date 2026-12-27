@@ -149,8 +149,11 @@ function sendCall(say) {
     // [urgent, rate, bytes] as 32-bit numbers, then the sound; an empty one every few seconds keeps the line open
     const s = say ? voice.pcm(rally.set.voiceId, say, rally.set.voiceVolume) : { rate: 0, data: Buffer.alloc(0) }, h = Buffer.alloc(12);
     h.writeInt32BE(say && say[0] === 'triple caution' ? 1 : 0, 0); h.writeInt32BE(s.rate, 4); h.writeInt32BE(s.data.length, 8);
-    const b = Buffer.concat([h, s.data]);
-    appVoices.forEach((r) => { if (r.writableLength < 500000) r.write(b); else r.destroy(); });
+    const b = Buffer.concat([h, s.data]); let small = null;
+    appVoices.forEach((r) => {
+        if (r.small && !small) { const d = Voice.pack(s.data), k = Buffer.from(h); k.writeInt32BE(d.length, 8); small = Buffer.concat([k, d]); }
+        if (r.writableLength < 500000) r.write(r.small ? small : b); else r.destroy();
+    });
 }
 setInterval(() => sendCall(null), 4000).unref();
 function speak(say) {
@@ -472,6 +475,7 @@ const routes = {
     /* the co-driver's voice as a stream, for the Android app */
     'GET /api/rally/calls': (req, res) => {
         res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' }); res.flushHeaders(); req.socket.setNoDelay(true);
+        res.small = /[?&]ulaw=1/.test(req.url);
         appVoices.add(res); voice.stop(); log('info', 'voice: played by the Android app');
         res.on('close', () => { if (appVoices.delete(res)) log('info', 'voice: Android app gone'); });
     },

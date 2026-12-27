@@ -36,7 +36,7 @@ class Phone extends EventEmitter {
     start() {
         if (!this.cfg.on('PHONE_BLUETOOTH')) { this.bt.error = 'off in the settings (PHONE_BLUETOOTH=0)'; this.log('info', 'bluetooth: off (PHONE_BLUETOOTH=0)'); return; }
         const env = Object.assign({}, process.env, {
-            CARHUD_BT_NAME: this.cfg.PHONE_NAME, CARHUD_BT_ANCS: this.cfg.on('PHONE_NOTIFICATIONS') ? '1' : '0',
+            CARHUD_PORT: String(this.cfg.port), CARHUD_BT_NAME: this.cfg.PHONE_NAME, CARHUD_BT_ANCS: this.cfg.on('PHONE_NOTIFICATIONS') ? '1' : '0',
             CARHUD_BT_STATE: path.join(this.cfg.DATA_DIR, 'bluetooth.json'), CARHUD_BT_ADAPTER: this.cfg.PHONE_ADAPTER || '',
             CARHUD_BT_AUTOPAIR: this.cfg.PHONE_PAIR_CONFIRM === '1' ? '0' : '1',
         });

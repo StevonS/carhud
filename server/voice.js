@@ -46,6 +46,12 @@ class Voice extends EventEmitter {
         for (let i = 0; i < n; i++) b.writeInt16LE(TABLE[v.data[i]], 44 + i * 2);
         return b;
     }
+    /** 16-bit sound -> the recordings' own 8 bits, half the size for Bluetooth: i = ((log curve) + 1) * 127.5 */
+    static pack(b) {
+        const out = Buffer.alloc(b.length >> 1);
+        for (let i = 0; i < out.length; i++) { const x = Math.max(-1, Math.min(1, b.readInt16LE(i * 2) / 32000)); out[i] = Math.round((Math.sign(x) * Math.log1p(255 * Math.abs(x)) / Math.log(256) + 1) * 127.5); }
+        return out;
+    }
     /** say it now; while something is being said, only the newest call waits (an urgent one cuts in) */
     say(id, phrases, volume) {
         const urgent = phrases[0] === 'triple caution';

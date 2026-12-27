@@ -37,7 +37,7 @@ final class Voice {
         if (ears != null && ears.isAlive()) return;
         ears = new Thread("ears") { @Override public void run() {
             while (on) {
-                if (!hud.onWifi()) { try { Thread.sleep(3000); } catch (InterruptedException e) { /* look at `on` again */ } continue; }
+                if (!hud.reachable()) { try { Thread.sleep(3000); } catch (InterruptedException e) { /* look at `on` again */ } continue; }
                 try {
                     hud.client.listen(hud, new HudClient.Ear() {
                         @Override public void open() { }
@@ -49,7 +49,7 @@ final class Voice {
                             queue.add(c);
                         }
                     });
-                } catch (IOException e) { /* not on the car's Wi-Fi: try again below */ } catch (RuntimeException e) { /* same */ }
+                } catch (IOException e) { /* not at the car: try again below */ } catch (RuntimeException e) { /* same */ }
                 try { Thread.sleep(5000); } catch (InterruptedException e) { /* look at `on` again */ }
             }
         } };

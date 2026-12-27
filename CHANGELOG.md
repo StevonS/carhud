@@ -1,5 +1,9 @@
 # Changelog
 
+## RallyHUD 1.5.0
+- The Android app (3.0) talks to the Pi over Bluetooth, so the phone's Wi-Fi is free for wireless Android Auto: no cable, no hotspot to join. Wi-Fi still works as a fallback.
+- The Pi no longer opens an audio connection to a phone that has the app, so its music stays with the car.
+
 ## RallyHUD 1.4.0
 - The Android app (2.1) shares the location and downloads the roads itself, with the screen off. It only uses GPS while it can reach the Pi. The phone page no longer has to stay open.
 

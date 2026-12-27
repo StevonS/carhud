@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""The Android app's line to the HUD over Bluetooth, so the phone's Wi-Fi stays free for wireless Android Auto.
+
+BlueZ hands over an open connection from a paired phone; this passes its requests to the HUD's own server and the
+answers back. Only the HUD's own commands get through (ALLOWED): nothing that touches the Pi's system.
+
+Frames, both ways: id (4 bytes), flags (2), length (2), then up to 8192 bytes. Flag 0x8000: more of this message
+follows. Splitting lets a position slip in between the pieces of a map download. From the phone, the pieces joined and
+unzipped are "METHOD /path\\nbody". To the phone the low flag bits are the HTTP status and the pieces unzip to the
+answer; status 1 is one co-driver call (as it is, not zipped) on a line that stays open.
+
+    python3 bt_link.py --tcp 9000 --port 8078      the same over TCP, for tests
+"""
+import gzip
+import http.client
+import os
+import re
+import struct
+import sys
+import threading
+import zlib
+
+UUID = '7a1d5c0e-52a1-4c55-9b0e-6d1f5e0ca411'
+CHANNEL = 22
+MORE = 0x8000
+PIECE = 8192
+LIMIT = 20_000_000
+ALLOWED = re.compile(r'^(GET|POST) /api/(rally(/page|/timer/reset|/say|/calls)?(\?ulaw=1)?|setting|phone/(gps|roads|gmaps))$')
+RECORD = '''<?xml version="1.0" encoding="UTF-8" ?>
+<record>
+  <attribute id="0x0001"><sequence><uuid value="%s"/></sequence></attribute>
+  <attribute id="0x0004"><sequence><sequence><uuid value="0x0100"/></sequence><sequence><uuid value="0x0003"/><uint8 value="0x%02x"/></sequence></sequence></attribute>
+  <attribute id="0x0005"><sequence><uuid value="0x1002"/></sequence></attribute>
+  <attribute id="0x0100"><text value="RallyHUD"/></attribute>
+</record>''' % (UUID, CHANNEL)
+
+
+def unzip(b):
+    d = zlib.decompressobj(31)
+    out = d.decompress(b, LIMIT)
+    if d.unconsumed_tail:
+        raise ValueError('too big')
+    return out
+
+
+class Link:
+    def __init__(self, fd, port, closed=None):
+        self.fd, self.port, self.closed = fd, port, closed
+        os.set_blocking(fd, True)
+        self.lock = threading.Lock()
+        self.dead = False
+        self.streams = []
+        threading.Thread(target=self.read, daemon=True).start()
+
+    def close(self):
+        with self.lock:
+            if self.dead:
+                return
+            self.dead = True
+        for c in list(self.streams):
+            try:
+                c.sock and c.sock.shutdown(2)
+            except OSError:
+                pass
+        try:
+            import socket
+            s = socket.socket(fileno=self.fd)
+            try:
+                s.shutdown(2)
+            except OSError:
+                pass
+            s.close()
+        except OSError:
+            pass
+        if self.closed:
+            self.closed()
+
+    def exactly(self, n):
+        b = b''
+        while len(b) < n:
+            x = os.read(self.fd, n - len(b))
+            if not x:
+                raise EOFError
+            b += x
+        return b
+
+    def send(self, rid, status, data):
+        at = 0
+        while True:
+            piece = data[at:at + PIECE]
+            at += PIECE
+            more = at < len(data)
+            frame = struct.pack('>IHH', rid, status | (MORE if more else 0), len(piece)) + piece
+            with self.lock:
+                if self.dead:
+                    raise OSError('closed')
+                while frame:
+                    frame = frame[os.write(self.fd, frame):]
+            if not more:
+                return
+
+    def read(self):
+        parts = {}
+        try:
+            while True:
+                rid, flags, n = struct.unpack('>IHH', self.exactly(8))
+                buf = parts.setdefault(rid, bytearray())
+                buf += self.exactly(n)
+                if len(buf) > LIMIT or len(parts) > 50:
+                    raise ValueError('too much')
+                if not flags & MORE:
+                    del parts[rid]
+                    threading.Thread(target=self.answer, args=(rid, bytes(buf)), daemon=True).start()
+        except (OSError, EOFError, ValueError, struct.error):
+            pass
+        self.close()
+
+    def answer(self, rid, packed):
+        c = None
+        try:
+            head, _, body = unzip(packed).partition(b'\n')
+            head = head.decode('ascii', 'replace')
+            if not ALLOWED.match(head):
+                return self.send(rid, 403, gzip.compress(b'{}'))
+            method, path = head.split(' ', 1)
+            c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=20)
+            c.request(method, path, body or None, {'Content-Type': 'application/json'})
+            if path.startswith('/api/rally/calls'):
+                self.streams.append(c)
+                r = c.getresponse()
+                while r.status == 200:
+                    h = self.whole(r, 12)
+                    self.send(rid, 1, h + self.whole(r, struct.unpack('>III', h)[2]))
+                return self.send(rid, r.status, gzip.compress(b'{}'))
+            r = c.getresponse()
+            self.send(rid, r.status, gzip.compress(r.read(), 1))
+        except (OSError, ValueError, EOFError, zlib.error, http.client.HTTPException):
+            try:
+                self.send(rid, 502, gzip.compress(b'{}'))
+            except OSError:
+                pass
+        finally:
+            if c:
+                if c in self.streams:
+                    self.streams.remove(c)
+                c.close()
+
+    @staticmethod
+    def whole(r, n):
+        b = r.read(n) if n else b''
+        if len(b) < n:
+            raise EOFError
+        return b
+
+
+if __name__ == '__main__':
+    import socket
+    a = sys.argv
+    srv = socket.create_server(('127.0.0.1', int(a[a.index('--tcp') + 1])))
+    while True:
+        s, _ = srv.accept()
+        Link(s.detach(), int(a[a.index('--port') + 1]))

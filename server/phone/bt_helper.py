@@ -28,6 +28,8 @@ import dbus.mainloop.glib
 import dbus.service
 from gi.repository import GLib
 
+import bt_link
+
 BLUEZ = 'org.bluez'
 ADAPTER = 'org.bluez.Adapter1'
 DEVICE = 'org.bluez.Device1'
@@ -56,6 +58,7 @@ ANCS_ON = os.environ.get('CARHUD_BT_ANCS', '1') == '1'
 STATE_FILE = os.environ.get('CARHUD_BT_STATE', os.path.expanduser('~/.carhud/bluetooth.json'))
 RECONNECT_EVERY = int(os.environ.get('CARHUD_BT_RECONNECT', '15'))
 # accept pairing by itself while the pairing window (Pair a phone) is open: you confirm the code on the phone
+PORT = int(os.environ.get('CARHUD_PORT', '8078'))
 AUTO_PAIR = os.environ.get('CARHUD_BT_AUTOPAIR', '1') == '1'
 
 
@@ -336,6 +339,46 @@ class Ancs:
         self.write(struct.pack('<BIB', 2, int(uid), 0 if positive else 1))
 
 
+class AppLine(dbus.service.Object):
+    """The Android app's own channel (see bt_link.py). BlueZ calls this when a paired phone opens it."""
+    PATH = '/carhud/app'
+
+    def __init__(self, bus, owner):
+        super().__init__(bus, self.PATH)
+        self.owner = owner
+        self.links = {}
+
+    @dbus.service.method('org.bluez.Profile1', in_signature='oha{sv}', out_signature='')
+    def NewConnection(self, device, fd, props):
+        device = str(device)
+        old = self.links.pop(device, None)
+        if old:
+            old.close()
+        name = self.owner.devices.get(device, {}).get('Alias') or 'a phone'
+        link = [None]
+
+        def closed():
+            if self.links.get(device) is link[0]:
+                del self.links[device]
+                log('info', '%s: app disconnected' % name)
+        link[0] = self.links[device] = bt_link.Link(fd.take(), PORT, closed)
+        log('info', '%s: app connected over Bluetooth' % name)
+        addr = self.owner.devices.get(device, {}).get('Address')
+        if addr and addr not in self.owner.app_users:
+            self.owner.app_users.insert(0, addr)
+            self.owner.save()
+
+    @dbus.service.method('org.bluez.Profile1', in_signature='o', out_signature='')
+    def RequestDisconnection(self, device):
+        link = self.links.pop(str(device), None)
+        if link:
+            link.close()
+
+    @dbus.service.method('org.bluez.Profile1', in_signature='', out_signature='')
+    def Release(self):
+        pass
+
+
 class Bt:
     def __init__(self, bus):
         self.bus = bus
@@ -347,10 +390,11 @@ class Bt:
         self.chars = {}        # path -> {uuid, device}
         self.ancs = {}         # device path -> Ancs
         self.agent = Agent(bus, self)
+        self.app = AppLine(bus, self)
         self.advert = Advert(bus) if ANCS_ON else None
         self.adv_on = False
         self.emit_timer = None
-        self.recent = self.load_recent()
+        self.recent, self.app_users = self.load_recent()
         self.reconnecting = False
         self.window_until = 0
         bus.add_signal_receiver(self.on_added, 'InterfacesAdded', OM, BLUEZ)
@@ -390,6 +434,17 @@ class Bt:
             mgr.RequestDefaultAgent(Agent.PATH)
         except dbus.exceptions.DBusException as e:
             log('error', 'cannot register the pairing agent: %s' % e)
+        try:
+            pm = dbus.Interface(self.bus.get_object(BLUEZ, '/org/bluez'), 'org.bluez.ProfileManager1')
+            try:
+                pm.UnregisterProfile(AppLine.PATH)
+            except dbus.exceptions.DBusException:
+                pass
+            pm.RegisterProfile(AppLine.PATH, bt_link.UUID, {
+                'Name': 'RallyHUD', 'Role': 'server', 'Channel': dbus.UInt16(bt_link.CHANNEL), 'ServiceRecord': bt_link.RECORD,
+                'RequireAuthentication': dbus.Boolean(True), 'RequireAuthorization': dbus.Boolean(False)})
+        except dbus.exceptions.DBusException as e:
+            log('warn', 'the Android app can only use Wi-Fi: %s' % e)
         self.advertise()
         log('info', 'ready on %s as "%s"' % (self.adapter.split('/')[-1], NAME))
         self.emit()
@@ -525,28 +580,33 @@ class Bt:
     def load_recent(self):
         try:
             with open(STATE_FILE) as f:
-                return json.load(f).get('recent', [])
+                s = json.load(f)
+                return s.get('recent', []), s.get('app', [])
         except (OSError, ValueError):
-            return []
+            return [], []
 
     def remember(self, path):
         addr = self.devices.get(path, {}).get('Address')
         if not addr:
             return
         self.recent = [addr] + [a for a in self.recent if a != addr]
+        self.save()
+
+    def save(self):
         try:
             os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
             with open(STATE_FILE, 'w') as f:
-                json.dump({'recent': self.recent[:10]}, f)
+                json.dump({'recent': self.recent[:10], 'app': self.app_users[:10]}, f)
         except OSError:
             pass
 
     def reconnect_tick(self):
-        """No phone connected: try the paired ones, most recent first (phones also reconnect by themselves)."""
+        """No phone connected: try the paired ones, most recent first (phones also reconnect by themselves).
+        Not the ones with the Android app: it calls us, and a full connection would pull its music away from the car."""
         if not self.adapter or self.reconnecting or any(d.get('Connected') for d in self.devices.values()):
             return True
         order = {a: i for i, a in enumerate(self.recent)}
-        cands = sorted((p for p, d in self.devices.items() if d.get('Paired') and d.get('Trusted')),
+        cands = sorted((p for p, d in self.devices.items() if d.get('Paired') and d.get('Trusted') and d.get('Address') not in self.app_users),
                        key=lambda p: order.get(self.devices[p].get('Address'), 99))
         if not cands:
             return True

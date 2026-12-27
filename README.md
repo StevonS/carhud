@@ -276,6 +276,7 @@ All in `/etc/carhud.conf`, with comments. Restart after changes: `sudo systemctl
 | `server/main.js` | the server: sources, HTTP API, WebSocket |
 | `server/rally.js` | the HUD's brain: road, notes, timer, settings, messages to the screens |
 | `server/gmaps.js` | reads Google Maps' next turn |
+| `server/phone/bt_link.py` | the Android app's line over Bluetooth |
 | `server/roads.js` | the road ahead without a route |
 | `server/voice.js`, `sounds/voices/` | the co-driver's voice |
 | `server/saved.js`, `server/atlas.js` | saved routes; the Atlas hand-over |

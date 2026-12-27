@@ -72,15 +72,15 @@ public class LocationService extends Service implements LocationListener {
         wifiLock = ((WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE)).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "rallyhud"); wifiLock.setReferenceCounted(false);
         thread = new HandlerThread("location"); thread.start(); work = new Handler(thread.getLooper());
         net = new HandlerThread("roads"); net.start(); web = new Handler(net.getLooper());
-        say("Waiting for the HUD. Join the CarHUD Wi-Fi.");
+        say("Waiting for the HUD.");
         work.post(look);
     }
     /** is the Pi there? every few seconds until it is */
     private final Runnable look = new Runnable() { @Override public void run() {
         if (!running || near) return;
         final Hud hud = Hud.get(LocationService.this);
-        if (hud.onWifi()) try { hud.client.refresh(hud); arrive(); return; } catch (IOException e) { /* some other Wi-Fi */ }
-        work.postDelayed(this, hud.onWifi() ? 8000 : 4000);
+        if (hud.reachable()) try { hud.client.refresh(hud); arrive(); return; } catch (IOException e) { /* some other Wi-Fi */ }
+        work.postDelayed(this, hud.reachable() ? 8000 : 4000);
     } };
     private void arrive() {
         near = true; misses = 0; awake.acquire(); wifiLock.acquire();

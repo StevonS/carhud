@@ -95,7 +95,7 @@ public class CarService extends MediaBrowserService {
     private Hud.Done after(final String said) {
         return new Hud.Done() { @Override public void done(boolean ok) {
             HudClient c = hud.client;
-            if (!ok) { state(PlaybackState.STATE_ERROR, "Can't reach the HUD. Join the CarHUD Wi-Fi."); return; }
+            if (!ok) { state(PlaybackState.STATE_ERROR, "Can't reach the HUD. Is the Pi on, and paired with this phone?"); return; }
             String line = said.equals("voice") ? (c.voice ? "Voice on" : "Voice off") : said;
             session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_MEDIA_ID, c.page)
                 .putString(MediaMetadata.METADATA_KEY_TITLE, HudClient.nameOf(c.page)).putString(MediaMetadata.METADATA_KEY_ARTIST, line)

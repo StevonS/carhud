@@ -1,0 +1,99 @@
+package ca.rallyhud.remote;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.Closeable;
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
+
+/** The HUD's commands over one Bluetooth connection. The other end is server/phone/bt_link.py, which explains the frames. Plain Java, for tests. */
+public class Tunnel {
+    private static final int MORE = 0x8000, PIECE = 8192;
+    private static final class Msg { int status; byte[] data; }
+    private static final class Wait { final ByteArrayOutputStream parts = new ByteArrayOutputStream(); final LinkedBlockingQueue<Msg> got = new LinkedBlockingQueue<Msg>(); }
+
+    private final DataInputStream in;
+    private final OutputStream out;
+    private final Closeable socket;
+    private final ReentrantLock turn = new ReentrantLock(true);        // fair: a position gets in between the pieces of a map
+    private final Map<Integer, Wait> waits = new HashMap<Integer, Wait>();
+    private int ids;
+    private volatile boolean alive = true;
+
+    public Tunnel(InputStream in, OutputStream out, Closeable socket) {
+        this.in = new DataInputStream(in); this.out = out; this.socket = socket;
+        Thread t = new Thread("tunnel") { @Override public void run() { read(); } }; t.setDaemon(true); t.start();
+    }
+    public boolean alive() { return alive; }
+    public void close() {
+        alive = false;
+        try { socket.close(); } catch (IOException e) { /* closed */ }
+        synchronized (waits) { for (Wait w : waits.values()) w.got.add(new Msg()); waits.clear(); waits.notifyAll(); }
+    }
+    /** blocks until the connection is gone */
+    public void join() throws InterruptedException { synchronized (waits) { while (alive) waits.wait(5000); } }
+
+    private void read() {
+        try {
+            while (alive) {
+                int id = in.readInt(), f = in.readUnsignedShort(), n = in.readUnsignedShort(); byte[] b = new byte[n]; in.readFully(b);
+                Wait w; synchronized (waits) { w = waits.get(id); }
+                if (w == null) continue;                                    // an answer nobody waits for any more
+                w.parts.write(b, 0, n);
+                if ((f & MORE) != 0) continue;
+                Msg m = new Msg(); m.status = f & ~MORE; m.data = w.parts.toByteArray(); w.parts.reset(); w.got.add(m);
+            }
+        } catch (IOException e) { /* out of range, or switched off */ }
+        close();
+    }
+    private int send(String method, String path, String body, Wait w) throws IOException {
+        ByteArrayOutputStream z = new ByteArrayOutputStream(); GZIPOutputStream g = new GZIPOutputStream(z); g.write((method + " " + path + "\n" + (body == null ? "" : body)).getBytes("UTF-8")); g.close();
+        byte[] d = z.toByteArray(); int id; synchronized (waits) { id = ++ids; waits.put(id, w); }
+        for (int at = 0; at < d.length; at += PIECE) {
+            int n = Math.min(PIECE, d.length - at), f = at + n < d.length ? MORE : 0; byte[] b = new byte[8 + n];
+            b[0] = (byte) (id >> 24); b[1] = (byte) (id >> 16); b[2] = (byte) (id >> 8); b[3] = (byte) id; b[4] = (byte) (f >> 8); b[5] = (byte) f; b[6] = (byte) (n >> 8); b[7] = (byte) n;
+            System.arraycopy(d, at, b, 8, n);
+            turn.lock(); try { if (!alive) throw new IOException("Bluetooth closed"); out.write(b); out.flush(); } catch (IOException e) { close(); throw e; } finally { turn.unlock(); }
+        }
+        return id;
+    }
+    private void forget(int id) { synchronized (waits) { waits.remove(id); } }
+
+    public String call(String method, String path, String body, int timeout) throws IOException {
+        Wait w = new Wait(); int id = send(method, path, body, w); Msg m;
+        try { m = w.got.poll(timeout, TimeUnit.MILLISECONDS); } catch (InterruptedException e) { throw new IOException("interrupted"); } finally { forget(id); }
+        if (m == null) { close(); throw new IOException("no answer over Bluetooth"); }
+        if (m.data == null) throw new IOException("Bluetooth closed");
+        if (m.status != 200) throw new IOException("the HUD answered " + m.status);
+        InputStream z = new GZIPInputStream(new ByteArrayInputStream(m.data)); ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[8192];
+        for (int n; (n = z.read(b)) > 0; ) o.write(b, 0, n);
+        return o.toString("UTF-8");
+    }
+
+    /** the co-driver, in 8-bit sound; the Pi sends an empty call every 4 seconds, so silence means the line is dead */
+    public void listen(HudClient.Ear ear) throws IOException {
+        Wait w = new Wait(); int id = send("GET", "/api/rally/calls?ulaw=1", null, w);
+        try {
+            while (true) {
+                Msg m = w.got.poll(14, TimeUnit.SECONDS);
+                if (m == null) { close(); throw new IOException("Bluetooth went quiet"); }
+                if (m.data == null) throw new IOException("Bluetooth closed");
+                if (m.status != 1) throw new IOException("the HUD answered " + m.status);
+                DataInputStream d = new DataInputStream(new ByteArrayInputStream(m.data)); boolean urgent = d.readInt() == 1; int rate = d.readInt(), n = d.readInt();
+                if (n > 0 && n == m.data.length - 12) ear.hear(urgent, rate, unpack(m.data, 12, n));
+            }
+        } catch (InterruptedException e) { throw new IOException("interrupted"); } finally { forget(id); }
+    }
+    private static final short[] LOUD = new short[256];
+    static { for (int i = 0; i < 256; i++) { double u = i / 127.5 - 1; LOUD[i] = (short) Math.round(Math.signum(u) * (Math.pow(256, Math.abs(u)) - 1) / 255 * 32000); } }
+    static byte[] unpack(byte[] b, int at, int n) { byte[] o = new byte[n * 2]; for (int i = 0; i < n; i++) { short s = LOUD[b[at + i] & 255]; o[i * 2] = (byte) s; o[i * 2 + 1] = (byte) (s >> 8); } return o; }
+}

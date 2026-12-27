@@ -27,6 +27,7 @@ final class Hud implements HudClient.Opener {
     private volatile Network wifi;
 
     private Hud(Context c) {
+        bluetooth = new BtLine(c, client);
         voice = new Voice(c, this);
         // the car's hotspot has no internet, so Android would send our requests out over mobile data: ask for the Wi-Fi itself
         ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
@@ -35,7 +36,10 @@ final class Hud implements HudClient.Opener {
             @Override public void onLost(Network n) { if (n.equals(wifi)) wifi = null; }
         });
     }
-    boolean onWifi() { return wifi != null; }
+    /** worth trying: Bluetooth is up, or there's some Wi-Fi */
+    boolean reachable() { return wifi != null || overBluetooth(); }
+    boolean overBluetooth() { Tunnel t = client.tunnel; return t != null && t.alive(); }
+    final BtLine bluetooth;
     @Override public HttpURLConnection open(URL u) throws IOException {
         Network n = wifi;
         return (HttpURLConnection) (n != null ? n.openConnection(u) : u.openConnection());

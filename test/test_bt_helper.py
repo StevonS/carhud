@@ -7,9 +7,12 @@
 Covers: adapter setup, pairing with the on-screen code, trusting, reconnecting, now playing, media controls,
 volume, and iPhone notifications (ANCS) including a call's answer button.
 """
+import gzip
+import http.server
 import json
 import os
 import queue
+import socket
 import struct
 import subprocess
 import sys
@@ -34,6 +37,15 @@ def check(cond, what):
     print(('  ok    ' if cond else '  FAIL  ') + what)
     if not cond:
         failures.append(what)
+
+
+class Hud(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        b = self.path.encode() + b' ' + self.rfile.read(int(self.headers['Content-Length']))
+        self.send_response(200); self.send_header('Content-Length', str(5 + len(b))); self.end_headers(); self.wfile.write(b'POST ' + b)
+
+    def log_message(self, *a):
+        pass
 
 
 class Helper:
@@ -80,6 +92,12 @@ def main():
         os.unlink('/tmp/carhud-test-bt.json')
     except FileNotFoundError:
         pass
+    # the simulated BlueZ has no ProfileManager1, which the Android app's channel is registered with
+    dbus.Interface(bus.get_object('org.bluez', '/org/bluez'), 'org.freedesktop.DBus.Mock').AddMethods('org.bluez.ProfileManager1', [
+        ('RegisterProfile', 'osa{sv}', '', ''), ('UnregisterProfile', 'o', '', '')])
+    hud = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Hud)
+    threading.Thread(target=hud.serve_forever, daemon=True).start()
+    env['CARHUD_PORT'] = str(hud.server_port)
     h = Helper(env)
 
     print('adapter')
@@ -128,6 +146,31 @@ def main():
     h.send({'t': 'pair-reply', 'accept': False})
     pump_until(lambda: result)
     check('err' in result and 'Rejected' in result['err'], 'no on a screen rejects it')
+
+    print('Android app')
+    ours, theirs = socket.socketpair()
+    app = dbus.Interface(bus.get_object(h_name(bus, h), '/carhud/app'), 'org.bluez.Profile1')
+    app.NewConnection(dbus.ObjectPath(DEV), dbus.types.UnixFd(theirs.fileno()), dbus.Dictionary({}, signature='sv'))
+    theirs.close()
+    ours.settimeout(4)
+
+    def ask(rid, text):
+        z = gzip.compress(text.encode())
+        ours.sendall(struct.pack('>IHH', rid, 0, len(z)) + z)
+        f = ours.makefile('rb')
+        i, st, n = struct.unpack('>IHH', f.read(8))
+        return i, st, gzip.decompress(f.read(n))
+    check(ask(7, 'POST /api/rally/page\n{"by":1}') == (7, 200, b'POST /api/rally/page {"by":1}'), 'a paired phone\'s app reaches the HUD over Bluetooth')
+    check(ask(8, 'POST /api/system/reboot\n{}')[1] == 403, 'but not the Pi\'s system commands')
+    with open('/tmp/carhud-test-bt.json') as f:
+        check(ADDR in json.load(f)['app'], 'and the Pi will leave that phone\'s music alone from now on')
+    ours.close()
+    check(h.wait(lambda m: m['t'] == 'log' and 'app disconnected' in m['text']) is not None, 'notices the app going away')
+    h.p.stdin.close(); h.p.wait(5)
+    time.sleep(0.3)
+    os.unlink('/tmp/carhud-test-bt.json')             # the rest is about a phone without the app
+    h = Helper(env)
+    h.wait(lambda m: m['t'] == 'state' and m.get('adapter'))
 
     print('reconnect')
     st = h.wait(lambda m: m['t'] == 'state' and any(d['connected'] for d in m['devices']), timeout=6)
