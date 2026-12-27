@@ -1,5 +1,12 @@
 # Changelog
 
+## RallyHUD 1.11.0
+- **Wi-Fi switches by itself, all the time.** The Pi uses home Wi-Fi when it's there and its own CarHUD hotspot when it isn't, and looks for home once a minute while the hotspot runs. Before, it decided once in the first minute after starting: seen in the driveway, home Wi-Fi was then gone for good on the road.
+- Fixed: a hotspot password that can't work (under 8 or over 63 characters) left the Pi without any hotspot, also at the next start. It now gets a working one, which the update prints.
+- Fixed: the hotspot refused to start when the Pi didn't know its Wi-Fi country, or when the Wi-Fi took a while to show up at boot.
+- A hotspot that fails or stops is started again. `carhud wifi` shows whether the switching runs.
+- The hotspot no longer turns off while the app is on Bluetooth. `PHONE_AP=off` does that for good.
+
 ## RallyHUD 1.10.0
 - **Grades**: every trip gets marks out of 100 for smooth driving, spirited driving, fuel economy, engine performance, engine health and engine care, with the reasons and what would help. Trips recorded earlier are graded too. They show on the Trips page, on the HUD when you switch the engine off, and as a notification from the Android app (4.3).
 - **Look after your car** (Trips page): advice from your own trips for the engine, drivetrain, brakes and tires, plus habits and upkeep for a 2024 WRX with the CVT.

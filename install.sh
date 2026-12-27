@@ -210,16 +210,15 @@ if [ -z "$AP_PASS" ]; then
     if grep -q '^PHONE_AP_PASSWORD=' "$CONF"; then sed -i "s/^PHONE_AP_PASSWORD=.*/PHONE_AP_PASSWORD=$AP_PASS/" "$CONF"; else echo "PHONE_AP_PASSWORD=$AP_PASS" >> "$CONF"; fi
     echo "hotspot password created: $AP_PASS (in $CONF)"
 fi
-# Wi-Fi passwords are 8 to 63 plain characters. The hotspot is optional (the Android app uses Bluetooth), so a wrong
-# one only leaves the hotspot as it was: the rest of the install goes on.
-AP_OK=1
+# Wi-Fi passwords are 8 to 63 plain characters. One that can't work gets replaced (yours stays in the file, commented
+# out): without a hotspot there's no way in when home Wi-Fi isn't around
 if [ ${#AP_PASS} -lt 8 ] || [ ${#AP_PASS} -gt 63 ] || printf '%s' "$AP_PASS" | LC_ALL=C grep -q '[^ -~]'; then
-    AP_OK=0
-    echo "WARNING: PHONE_AP_PASSWORD in $CONF is ${#AP_PASS} characters long; it has to be 8 to 63 plain letters, digits or symbols."
-    echo "         The car's Wi-Fi hotspot was skipped. To set it: sudo nano $CONF, then carhud update --force"
+    N=${#AP_PASS}; AP_PASS=$(tr -dc 'a-km-z2-9' < /dev/urandom | head -c 10 || true)
+    sed -i 's/^PHONE_AP_PASSWORD=/# not usable: 8 to 63 plain characters. PHONE_AP_PASSWORD=/' "$CONF"; echo "PHONE_AP_PASSWORD=$AP_PASS" >> "$CONF"
+    echo "NOTE: your hotspot password was $N characters long; it has to be 8 to 63 plain letters, digits or symbols."
+    echo "      The hotspot now uses a new one: $AP_PASS   (to choose your own: sudo nano $CONF, then carhud update --force)"
 fi
-if [ $AP_OK = 0 ]; then :
-elif command -v nmcli >/dev/null && systemctl is-active --quiet NetworkManager; then
+if command -v nmcli >/dev/null && systemctl is-active --quiet NetworkManager; then
     WIFI_IF=$(nmcli -t -f DEVICE,TYPE device | awk -F: '$2=="wifi"{print $1; exit}')
     # what a Raspberry Pi's Wi-Fi chip needs for a WPA2 hotspot (NetworkManager's defaults fail on it)
     AP_CH=$(conf_get PHONE_AP_CHANNEL); AP_CH=${AP_CH:-6}
@@ -246,11 +245,11 @@ elif command -v nmcli >/dev/null && systemctl is-active --quiet NetworkManager; 
         fi
         install -m 644 "$DIR/system/carhud-wifi-auto.service" /etc/systemd/system/carhud-wifi-auto.service
         systemctl daemon-reload; systemctl enable carhud-wifi-auto >/dev/null 2>&1 || true
+        systemctl restart carhud-wifi-auto || echo "WARNING: the Wi-Fi watcher did not start (systemctl status carhud-wifi-auto)"      # leaves the Wi-Fi in use alone
         echo "hotspot \"$AP_SSID\" ready (PHONE_AP=$AP_MODE, runs on $AP_BACKEND)${ACTIVE_AP:+, on now}"
-        if iw reg get 2>/dev/null | awk '/^country/ {print $2; exit}' | grep -q '^00'; then echo "WARNING: no Wi-Fi country set (sudo raspi-config → Localisation Options → WLAN Country): the hotspot can't start"; fi
     else
         [ -z "$ACTIVE_AP" ] && nmcli connection delete carhud-ap >/dev/null 2>&1 || true
-        systemctl disable carhud-wifi-auto >/dev/null 2>&1 || true
+        systemctl disable --now carhud-wifi-auto >/dev/null 2>&1 || true
         echo "hotspot off (PHONE_AP=$AP_MODE)"
     fi
 else

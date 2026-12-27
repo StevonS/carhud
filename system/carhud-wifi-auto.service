@@ -1,11 +1,14 @@
 [Unit]
-Description=CarHUD: start the car hotspot at boot (PHONE_AP=on, or auto with no known Wi-Fi)
+Description=CarHUD: home Wi-Fi when it's there, the car hotspot when it isn't
 After=NetworkManager.service
 Wants=NetworkManager.service
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/carhud-wifi auto
+ExecStart=/usr/local/bin/carhud-wifi watch
+Restart=always
+RestartSec=10
 
 [Install]
 WantedBy=multi-user.target

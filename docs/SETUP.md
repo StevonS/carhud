@@ -296,7 +296,7 @@ Pick a bolt that goes into bare body metal near the fuse box or behind the dash.
 
 - **Key on:** everything powers up; the HUD shows within about 40 seconds.
 - **Key off** (once the shutdown service is out): the debug LCD counts down 10 seconds, the Pi shuts down, then the relay switches everything off. Turning the key back on during the countdown cancels it.
-- **Phone:** Bluetooth reconnects by itself. For GPS and navigation, join the CarHUD hotspot. It starts by itself if no known Wi-Fi is found within a minute of starting.
+- **Phone:** Bluetooth reconnects by itself. For GPS and navigation, join the CarHUD hotspot. It starts by itself about a minute after home Wi-Fi is gone.
 - **Updates:** at home on your Wi-Fi, run `carhud update`.
 
 ### Android Auto and the HUD on the same phone
@@ -336,6 +336,19 @@ If the voice is too quiet: **Co-driver → Volume** on the phone page goes to 15
 6. On the car's screen, open RallyHUD from the apps.
 
 To update it, install the new file over the old one; if Android refuses, uninstall the old one first (it keeps no data). Its code and build script are in `android/`.
+
+### Home Wi-Fi and the car's own hotspot
+
+The Pi takes care of this by itself, all the time:
+
+- **A Wi-Fi network it knows is there:** it uses that. A phone hotspot with your home network's name and password counts as home.
+- **None is there for about 45 seconds:** it starts its own hotspot, **CarHUD**. `carhud wifi` shows the password. Join it and open `http://10.42.0.1/`, or `ssh` to `10.42.0.1`.
+- **While the hotspot runs,** it looks for a known network once a minute and switches to it. If somebody is using the hotspot, they get 5 minutes first.
+- **If joining fails,** the hotspot comes back and it tries again 5 minutes later.
+
+A hotspot you start with `carhud wifi hotspot` stays until its time is up, `carhud wifi home`, or a restart. `carhud wifi log` shows every switch and why. `PHONE_AP=` in `/etc/carhud.conf` can be `auto`, `on` (always the hotspot) or `off`.
+
+With wireless Android Auto, don't let the phone join CarHUD by itself: it needs its Wi-Fi for the car. Forget the network on the phone after using it, or turn off auto-connect for it.
 
 ### Trips
 
