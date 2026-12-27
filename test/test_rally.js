@@ -115,6 +115,21 @@ ok('Google Maps: a turn survives a gap in the connection, until the car has driv
     g = mk(); g.drive(1, true); assert(!g.active(T + 301000));                           // too long ago
     g = mk(); g.drive(1, false); assert(!g.old(T + 15000)); assert(g.active(T + 44000)); assert(!g.active(T + 46000));      // no car speed: can't know
 });
+ok('the map without a route: position and streets while parked, driving and after a restart', () => {
+    const fs = require('fs'), os = require('os'), path = require('path'), { Rally } = require('../server/rally'), { EventEmitter } = require('events');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rally-')), phone = () => Object.assign(new EventEmitter(), { nav: {}, gpsFresh: () => true });
+    const r = new Rally({ dataDir: dir, phone: phone() }), sent = []; r.on('road', (m) => sent.push(m)); r.mode = 'gps';
+    assert.strictEqual(r._streets(Date.now(), 0), null);                                       // never had a position
+    const fix = (lat, lon, heading, speed) => r._gps({ lat, lon, heading, speed });
+    fix(43.36, -80.31, null, 0); let h = r._streets(Date.now(), 0); assert(h.fresh && h.h === null); assert.deepStrictEqual(sent.pop().streets, []);          // parked, no map yet
+    const roads = []; for (let i = -6; i <= 6; i++) { roads.push({ name: 'Row ' + i, pts: [[-80.33, 43.36 + i * 0.001], [-80.29, 43.36 + i * 0.001]] }); }
+    r.setRoads(roads); r._streets(Date.now(), 0); const a = sent.pop(); assert(a.t === 'around' && a.streets.length === 13);
+    assert(Math.abs(a.streets[0][0][1]) < 2, 'the closest street runs through the car');
+    fix(43.36, -80.31, 90, 50); h = r._streets(Date.now(), 50); assert(Math.abs(h.h - Math.PI / 2) < 0.01); assert.strictEqual(r.free.street, 'Row 0');
+    sent.length = 0; fix(43.36, -80.306, 90, 50); h = r._streets(Date.now(), 50); assert(Math.abs(h.x - 323) < 5, h.x); assert.strictEqual(sent.filter((m) => m.t === 'around').length, 1);
+    fs.writeFileSync(path.join(dir, 'position.json'), JSON.stringify({ lat: 43.36, lon: -80.306, heading: 90 })); fs.writeFileSync(path.join(dir, 'streets.json'), JSON.stringify({ from: [-80.31, 43.36], roads }));
+    const q = new Rally({ dataDir: dir, phone: phone() }), s2 = []; q.on('road', (m) => s2.push(m)); h = q._streets(Date.now(), 0); assert(!h.fresh && h.h > 1.5); assert.strictEqual(s2[0].streets.length, 13); assert.deepStrictEqual(q.roadsFrom, [-80.31, 43.36]);
+});
 ok('Atlas: refuses while moving, hands the adapter over and back', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-')); let log = [];
     const cfg = { ATLAS_DIR: dir, ATLAS_CMD: '', ATLAS_LOW_MEMORY: '1', on: (x) => x !== 'none' }, obd = { stop: () => log.push('stop'), start: () => log.push('start') };

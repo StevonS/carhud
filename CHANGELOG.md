@@ -1,5 +1,10 @@
 # Changelog
 
+## RallyHUD 1.13.0
+- **The map is always on**: the Map page shows where you are and the streets around you, with no route, also while parked. It remembers the last place and its streets, so it isn't empty after a start. The name of the street shows at the bottom while you drive.
+- Once the HUD has had a real position, it no longer shows the made-up demo drive when the phone is away.
+- **New look for the app (5.0)**: a home screen for driving, with big page buttons, routes, trips and the voice; everything that's set once is on its own Setup screen, which says what's done and what isn't. The phone page and Trips have the same look, taken from the HUD.
+
 ## RallyHUD 1.12.0
 - The installer first asks for the password of the car's Wi-Fi hotspot. An update asks once too, if you never chose one. Enter keeps the current one, or makes one up.
 - `carhud wifi password` changes it at any time.

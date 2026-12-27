@@ -1,126 +1,134 @@
 package ca.rallyhud.remote;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.view.View;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import java.io.IOException;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
-/** On the phone: is the HUD reachable, the same page buttons, and how to get it onto the car's screen. */
+/**
+ * The app's home and setup screens. They're drawn by a page inside the app (android/home.html), so they look like the
+ * HUD's other pages and work without the Pi; this keeps that page told and does what's tapped there.
+ */
 public class MainActivity extends Activity {
-    private TextView status;
-    private Button speak, maps, where, bt;
-    private boolean wasUp;
-    private Hud hud0() { return Hud.get(this); }
-    private TextView lastTrip, whereNote, version, heard, links; private Button battery;
-    private boolean unlimited() { return ((android.os.PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName()); }
-    private boolean mapsAllowed() { String l = android.provider.Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners"); return l != null && l.contains(getPackageName() + "/"); }
-    private String mapsReport() {
-        if (!mapsAllowed()) return "Not allowed yet.";
-        if (!MapsListener.listening) return "Allowed, but Android hasn't started it. Switch RallyHUD off and on again in that list.";
-        if (MapsListener.at == 0) return "Listening. Google Maps hasn't shown any directions yet: start navigating, then look here.";
-        return (System.currentTimeMillis() - MapsListener.at) / 1000 + " seconds ago Google Maps said: " + MapsListener.heard + "\nThe HUD read: " + (MapsListener.read.length() > 0 ? MapsListener.read : "nothing (not sent)");
-    }
-    private String mine() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (android.content.pm.PackageManager.NameNotFoundException e) { return "?"; } }
-    private final android.os.Handler ui = new android.os.Handler();
-    private final Runnable tick = new Runnable() { @Override public void run() { labels(); ui.postDelayed(this, 1500); } };
-    private final Button[] pages = new Button[HudClient.PAGES.length];
+    static final int NIGHT = 0xFF14202B;
+    private WebView web;
+    private boolean ready, wasUp, reached;
+    private final Handler ui = new Handler();
+    private final Runnable tick = new Runnable() { @Override public void run() { tell(); ui.postDelayed(this, 1500); } };
+    private Hud hud() { return Hud.get(this); }
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        final int pad = (int) (18 * getResources().getDisplayMetrics().density);
-        LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL); col.setPadding(pad, pad * 3, pad, pad * 3);
-        text(col, "RallyHUD", 30, Color.WHITE);
-        version = text(col, "App " + mine(), 15, 0xFFC5CDD4);
-        status = text(col, "Looking for the HUD...", 17, 0xFFFFD21F);
-        for (int i = 0; i < pages.length; i++) {
-            final String id = HudClient.PAGES[i];
-            pages[i] = button(col, HudClient.NAMES[i], new View.OnClickListener() { @Override public void onClick(View v) { go(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.setPage(o, id); } }); } });
-        }
-        button(col, "Routes and settings", new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, PageActivity.class)); } });
-        button(col, "Trips", new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, PageActivity.class).putExtra("page", "/trips")); } });
-        lastTrip = text(col, "", 15, 0xFFC5CDD4);
-        text(col, "Bluetooth", 20, Color.WHITE);
-        bt = button(col, "", new View.OnClickListener() { @Override public void onClick(View v) {
-            if (!hud0().bluetooth.allowed()) requestPermissions(new String[] { "android.permission.BLUETOOTH_CONNECT" }, 2);
-            else startActivity(new Intent("android.settings.BLUETOOTH_SETTINGS"));
-        } });
-        text(col, "Pair the phone with CarHUD once and the app connects by itself, with no Wi-Fi to join. That leaves the Wi-Fi for wireless Android Auto.\n\nIn CarHUD's Bluetooth settings on the phone, turn off Media audio and Phone calls, so they stay with the car.", 16, 0xFFC5CDD4);
-        battery = button(col, "", new View.OnClickListener() { @Override public void onClick(View v) {
-            try { startActivity(new Intent("android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", android.net.Uri.parse("package:" + getPackageName()))); } catch (android.content.ActivityNotFoundException e) { startActivity(new Intent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS")); }
-        } });
-        links = text(col, "", 14, 0xFFC5CDD4);
-        button(col, "Copy the connection history", new View.OnClickListener() { @Override public void onClick(View v) {
-            ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("RallyHUD", "App " + mine() + ", HUD " + hud0().client.hudVersion + ", " + android.os.Build.MODEL + ", Android " + android.os.Build.VERSION.RELEASE + ", " + (unlimited() ? "battery unrestricted" : "battery restricted") + "\n" + hud0().bluetooth.history()));
-            ((Button) v).setText("Copied");
-        } });
-        text(col, "Location", 20, Color.WHITE);
-        where = button(col, "", new View.OnClickListener() { @Override public void onClick(View v) { if (LocationService.wanted(MainActivity.this)) { LocationService.stop(MainActivity.this); labels(); } else share(); } });
-        whereNote = text(col, "", 16, 0xFFC5CDD4);
-        text(col, "Co-driver's voice", 20, Color.WHITE);
-        final Hud hud = Hud.get(this);
-        speak = button(col, "", new View.OnClickListener() { @Override public void onClick(View v) { hud.voice.set(!hud.voice.on()); labels(); } });
-        button(col, "Hear it", new View.OnClickListener() { @Override public void onClick(View v) { go(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.hearVoice(o); } }); } });
-        text(col, "The calls play like Google Maps' own directions, and your music goes down while they're spoken. Turn \"Play calls on this phone\" off on the phone page.", 16, 0xFFC5CDD4);
-        text(col, "Google Maps directions", 20, Color.WHITE);
-        maps = button(col, "", new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); } });
-        text(col, "Start navigating in Google Maps as usual and the next turn shows on the HUD. RallyHUD needs notification access for this. It only looks at Google Maps' notification and sends it only to the Pi.\n\nIf the switch is greyed out: phone Settings, Apps, RallyHUD, three dots, Allow restricted settings. Then try again.", 16, 0xFFC5CDD4);
-        heard = text(col, "", 14, 0xFFC5CDD4);
-        button(col, "Copy what Google Maps said", new View.OnClickListener() { @Override public void onClick(View v) {
-            ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("RallyHUD", "App " + mine() + ", HUD " + hud0().client.hudVersion + ", Android " + android.os.Build.VERSION.RELEASE + "\n" + mapsReport()));
-            ((Button) v).setText("Copied");
-        } });
-        text(col, "Put it on the car's screen", 20, Color.WHITE);
-        text(col, "1. Phone Settings: search for Android Auto and open it.\n2. At the bottom, tap Version, then keep tapping the version line until it offers developer settings. Accept.\n3. Tap the three dots at the top, then Developer settings, and turn on Unknown sources.\n4. In Customize launcher, make sure RallyHUD is ticked.\n5. Disconnect the phone from the car and connect it again. RallyHUD is among the car's apps.", 16, 0xFFC5CDD4);
-        ScrollView s = new ScrollView(this); s.setBackgroundColor(0xFF14202B); s.addView(col); setContentView(s);
+        web = new WebView(this); dress(this, web);
+        web.getSettings().setJavaScriptEnabled(true);
+        web.addJavascriptInterface(new Taps(), "RallyHUD");
+        web.setWebViewClient(new WebViewClient() {
+            // only the app's own page may be in here: it can press the app's buttons
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
+            @SuppressWarnings("deprecation") @Override public boolean shouldOverrideUrlLoading(WebView v, String u) { return true; }
+        });
+        web.loadUrl("file:///android_asset/home.html");
     }
-    private boolean allowed() { return checkSelfPermission("android.permission.ACCESS_FINE_LOCATION") == android.content.pm.PackageManager.PERMISSION_GRANTED; }
+    /** full screen in the app's colour, clear of the status bar, the camera and the keyboard */
+    static void dress(Activity a, WebView w) {
+        w.setBackgroundColor(NIGHT); w.setOverScrollMode(View.OVER_SCROLL_NEVER); a.getWindow().setStatusBarColor(NIGHT); a.getWindow().setNavigationBarColor(NIGHT); a.getWindow().getDecorView().setBackgroundColor(NIGHT);
+        a.setContentView(w, new ViewGroup.LayoutParams(-1, -1));
+        w.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() { @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets i) { ((View) v.getParent()).setPadding(i.getSystemWindowInsetLeft(), i.getSystemWindowInsetTop(), i.getSystemWindowInsetRight(), i.getSystemWindowInsetBottom()); return i; } });
+    }
+    /** what the page's buttons do. Called on another thread */
+    private final class Taps {
+        @JavascriptInterface public void act(final String what, final String value) { ui.post(new Runnable() { @Override public void run() { if (!isDestroyed()) tapped(what, value); } }); }
+    }
+
+    private void tapped(String what, final String value) {
+        if ("ready".equals(what)) ready = true;
+        else if ("page".equals(what)) { for (String p : HudClient.PAGES) if (p.equals(value)) go(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.setPage(o, value); } }); }
+        else if ("hear".equals(what)) go(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.hearVoice(o); } });
+        else if ("voice".equals(what)) hud().voice.set(!hud().voice.on());
+        else if ("routes".equals(what)) startActivity(new Intent(this, PageActivity.class));
+        else if ("trips".equals(what)) startActivity(new Intent(this, PageActivity.class).putExtra("page", "/trips?app=1"));
+        else if ("bt".equals(what)) { if (hud().bluetooth.allowed()) open(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); else requestPermissions(new String[] { "android.permission.BLUETOOTH_CONNECT" }, 2); }
+        else if ("battery".equals(what)) { if (!open(new Intent("android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", Uri.parse("package:" + getPackageName())))) open(new Intent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS")); }
+        else if ("location".equals(what)) { if (LocationService.wanted(this)) LocationService.stop(this); else share(); }
+        else if ("maps".equals(what)) open(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
+        else if ("appinfo".equals(what)) open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+        else if ("copyLinks".equals(what)) copy((unlimited() ? "battery unrestricted" : "battery restricted") + "\n" + hud().bluetooth.history());
+        else if ("copyMaps".equals(what)) copy(mapsReport());
+        tell();
+    }
+    private boolean open(Intent i) { try { startActivity(i); return true; } catch (ActivityNotFoundException e) { return false; } }
+    private void copy(String s) { ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("RallyHUD", "App " + mine() + ", HUD " + hud().client.hudVersion + ", " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + "\n" + s)); }
+
+    /* ---------- how things stand ---------- */
+    private String mine() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (PackageManager.NameNotFoundException e) { return "?"; } }
+    private boolean unlimited() { return ((PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName()); }
+    private boolean mapsAllowed() { String l = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners"); return l != null && l.contains(getPackageName() + "/"); }
+    private String mapsReport() {
+        if (!mapsAllowed()) return "Not allowed yet.";
+        if (!MapsListener.listening) return "Allowed, but Android hasn't started it. Switch RallyHUD off and on again in the notification access list.";
+        if (MapsListener.at == 0) return "Listening. Google Maps hasn't shown any directions yet: start navigating, then look here.";
+        return (System.currentTimeMillis() - MapsListener.at) / 1000 + " seconds ago Google Maps said: " + MapsListener.heard + "\nThe HUD read: " + (MapsListener.read.length() > 0 ? MapsListener.read : "nothing (not sent)");
+    }
+    private boolean mayLocate() { return checkSelfPermission("android.permission.ACCESS_FINE_LOCATION") == PackageManager.PERMISSION_GRANTED; }
+    private void tell() {
+        if (!ready) return;
+        Hud h = hud(); boolean bt = h.overBluetooth(), up = bt || reached; String hv = h.client.hudVersion, av = h.client.appVersion;
+        if (bt != wasUp) { wasUp = bt; look(); }
+        try {
+            JSONObject trip = null; try { trip = new JSONObject(getSharedPreferences("rallyhud", 0).getString("tripDone", "")); } catch (JSONException e) { /* none yet */ }
+            JSONObject s = new JSONObject().put("up", up).put("over", bt ? "Bluetooth" : "Wi-Fi").put("page", h.client.page).put("app", mine()).put("hud", hv)
+                .put("newer", HudClient.newer(av, mine()) ? av : "").put("older", av.length() > 0 && HudClient.newer(mine(), av)).put("voice", h.voice.on()).put("battery", unlimited()).put("trip", trip == null ? JSONObject.NULL : trip)
+                .put("bt", new JSONObject().put("allowed", h.bluetooth.allowed()).put("up", bt).put("paired", getSharedPreferences("rallyhud", 0).getString("hud", "").length() > 0).put("state", h.bluetooth.state).put("history", h.bluetooth.history()))
+                .put("location", new JSONObject().put("wanted", LocationService.wanted(this)).put("allowed", mayLocate()).put("status", LocationService.status))
+                .put("maps", new JSONObject().put("allowed", mapsAllowed()).put("report", mapsReport()));
+            web.evaluateJavascript("show(" + s.toString().replace("\u2028", " ").replace("\u2029", " ") + ")", null);
+        } catch (JSONException e) { /* can't happen */ }
+    }
+
+    /* ---------- the HUD and the phone's permissions ---------- */
+    private void look() { go(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.refresh(o); } }); }
+    private void go(Hud.Job job) { hud().run(job, new Hud.Done() { @Override public void done(boolean ok) { reached = ok; if (!isDestroyed()) tell(); } }); }
     private void share() {
-        if (!allowed()) {
-            requestPermissions(new String[] { "android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION", "android.permission.POST_NOTIFICATIONS" }, 1); return;
-        }
-        LocationService.start(this); labels();
+        if (!mayLocate()) { requestPermissions(new String[] { "android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION", "android.permission.POST_NOTIFICATIONS" }, 1); return; }
+        LocationService.start(this);
     }
     @Override public void onRequestPermissionsResult(int code, String[] names, int[] answers) {
-        if (code == 2) { LinkService.wake(this, 30); hud0().bluetooth.hurry(); labels(); return; }
-        if (allowed()) share();
+        if (code == 2) { LinkService.wake(this, 30); hud().bluetooth.hurry(); }
+        else if (mayLocate()) share();
         else LocationService.status = "RallyHUD needs precise location. Allow it in the phone's Settings: Apps, RallyHUD, Permissions, Location.";
-        labels();
+        tell();
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        if (LocationService.wanted(this) && mayLocate()) LocationService.start(this);
+        LinkService.wake(this, 30); hud().bluetooth.hurry();
+        // after an update Android sometimes forgets to start the listener again: ask
+        if (mapsAllowed() && !MapsListener.listening) try { android.service.notification.NotificationListenerService.class.getMethod("requestRebind", ComponentName.class).invoke(null, new ComponentName(this, MapsListener.class)); } catch (Exception e) { /* the setup screen says what to do */ }
+        tick.run(); look();
     }
     @Override protected void onPause() { ui.removeCallbacks(tick); super.onPause(); }
-    private void labels() {
-        boolean w = LocationService.wanted(this), up = hud0().overBluetooth();
-        bt.setText(up ? "● Connected over Bluetooth" : !hud0().bluetooth.allowed() ? "Allow Bluetooth" : hud0().bluetooth.state);
-        if (up != wasUp) { wasUp = up; look(); }
-        where.setText(w ? "● Sharing location (tap to stop)" : "Share location");
-        if (LocationService.status.length() > 0) whereNote.setText(LocationService.status);
-        else whereNote.setText("Works with the screen off. Turn it on once: it waits quietly and only uses GPS while the phone can reach the HUD.");
-        speak.setText(Hud.get(this).voice.on() ? "● Calls play through this app" : "Calls don't play through this app");
-        battery.setText(unlimited() ? "● Allowed to run with the screen off" : "Let it run with the screen off"); links.setText(hud0().bluetooth.history());
-        { String s = getSharedPreferences("rallyhud", 0).getString("tripLast", ""); lastTrip.setText(s.isEmpty() ? "After a drive, its grades show here and as a notification." : "Last trip\n" + s); }
-        heard.setText(mapsReport());
-        maps.setText(mapsAllowed() ? "● Google Maps directions are allowed" : "Allow Google Maps directions");
-    }
-    @Override protected void onResume() { super.onResume(); if (LocationService.wanted(this) && allowed()) LocationService.start(this); LinkService.wake(this, 30); hud0().bluetooth.hurry();
-        // after an update Android sometimes forgets to start the listener again: ask
-        if (mapsAllowed() && !MapsListener.listening) try { android.service.notification.NotificationListenerService.class.getMethod("requestRebind", android.content.ComponentName.class).invoke(null, new android.content.ComponentName(this, MapsListener.class)); } catch (Exception e) { /* the note says what to do */ }
-        tick.run(); look(); }
-    private void look() { go(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.refresh(o); } }); }
-
-    private void go(Hud.Job job) {
-        final Hud hud = Hud.get(this);
-        hud.run(job, new Hud.Done() { @Override public void done(boolean ok) {
-            String hv = hud.client.hudVersion, av = hud.client.appVersion;
-            version.setText("App " + mine() + (hv.length() > 0 ? "  ·  HUD " + hv : "") + (HudClient.newer(av, mine()) ? "\nApp " + av + " is available: get it from the phone page." : HudClient.newer(mine(), av) && av.length() > 0 ? "\nThe HUD is older than this app: run carhud update on the Pi." : ""));
-            status.setText(ok ? "Connected over " + (hud.overBluetooth() ? "Bluetooth" : "Wi-Fi") + ". Showing " + HudClient.nameOf(hud.client.page) + "." : "Can't reach the HUD yet.");
-            for (int i = 0; i < pages.length; i++) pages[i].setText((ok && HudClient.PAGES[i].equals(hud.client.page) ? "● " : "") + HudClient.NAMES[i]);
-        } });
-    }
-    private TextView text(LinearLayout col, String s, int size, int color) { TextView t = new TextView(this); t.setText(s); t.setTextSize(size); t.setTextColor(color); t.setPadding(0, 24, 0, 24); col.addView(t); return t; }
-    private Button button(LinearLayout col, String s, View.OnClickListener l) { Button b = new Button(this); b.setText(s); b.setAllCaps(false); b.setTextSize(18); b.setMinHeight((int) (56 * getResources().getDisplayMetrics().density)); b.setOnClickListener(l); col.addView(b); return b; }
+    @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
+    @Override protected void onDestroy() { web.destroy(); super.onDestroy(); }
 }

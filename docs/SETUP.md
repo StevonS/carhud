@@ -307,15 +307,15 @@ Pick a bolt that goes into bare body metal near the fuse box or behind the dash.
 1. Install the app (next section), at home.
 2. On the Pi, run `carhud pair` (or desk → Phone → Pair a phone). In the phone's Bluetooth settings, pick **CarHUD** and confirm the code within two minutes. If it was paired before, that's enough.
 3. Tap the gear next to CarHUD in the phone's Bluetooth settings and turn off **Media audio** and **Phone calls**, so those stay with the car.
-4. Open the app and allow Bluetooth ("Nearby devices"). It should say *Connected over Bluetooth*. Turn on **Share location** there too.
+4. Open the app and tap **Setup**. It lists what still has to be turned on: Bluetooth ("Nearby devices"), keep running, location, Google Maps directions. Home then says *Connected over Bluetooth*.
 5. In the car, pair the phone with the car's own Bluetooth and accept Android Auto. Turn on **Wireless Android Auto** in the phone's Android Auto settings.
 6. Remove (forget) the CarHUD Wi-Fi on the phone, or turn off its auto-connect: if the phone joins it, wireless Android Auto can't start.
 
 After that nothing needs doing: getting in the car connects both. Planning a route, saved routes and the voice settings are in the app too, under **Routes and settings**: that is the phone page, over Bluetooth. It uses the phone's own internet to search for places.
 
-In the app, tap **Let it run with the screen off** and allow it. Some phones have their own list too (Samsung: Settings → Battery → Background usage limits → Never sleeping apps → add RallyHUD).
+In the app, open **Setup**, tap **Let it keep running** and allow it. Some phones have their own list too (Samsung: Settings → Battery → Background usage limits → Never sleeping apps → add RallyHUD).
 
-**If the connection still drops:** the app shows the last connections and why each one ended (**Copy the connection history**). On the Pi, `carhud bluetooth` shows its side, plus radio errors and low power. A weak USB supply is a common cause: a Pi 3 wants 5 V and 2.5 A.
+**If the connection still drops:** the app shows the last connections and why each one ended (**Setup → Bluetooth → If it keeps dropping**). On the Pi, `carhud bluetooth` shows its side, plus radio errors and low power. A weak USB supply is a common cause: a Pi 3 wants 5 V and 2.5 A.
 
 **With a cable.** Plug the phone into the car's USB port with a cable that carries data, turn off Wireless Android Auto, and join the CarHUD Wi-Fi if you don't use Bluetooth.
 
@@ -386,13 +386,13 @@ Speedometers read slightly high by design. In **Routes and settings → Match my
 
 Google gives other apps no access to its live route, so the RallyHUD app reads the next turn from Google Maps' navigation notification and sends it to the Pi.
 
-1. In the RallyHUD app, tap **Allow Google Maps directions** and switch RallyHUD on. If the switch is greyed out: phone Settings → Apps → RallyHUD → three dots → **Allow restricted settings**, then try again.
+1. In the RallyHUD app, open **Setup**, tap **Allow it** under *Google Maps directions* and switch RallyHUD on. If the switch is greyed out: phone Settings → Apps → RallyHUD → three dots → **Allow restricted settings**, then try again.
 2. Start navigating in Google Maps, on the phone or the car's screen.
-3. The Map page shows the next turn, distance, what's left and the arrival time. The other pages show the next turn along the bottom. With *Share location* on, the Pi also follows Google's turns on its own map (OpenStreetMap), and the co-driver reads the bends along the way.
+3. The Map page shows where you are and the streets around you, with or without a route. While navigating it adds the next turn, distance, what's left and the arrival time. The other pages show the next turn along the bottom. With *Share location* on, the Pi also follows Google's turns on its own map (OpenStreetMap), and the co-driver reads the bends along the way.
 
 If a route is also running in RallyHUD, the HUD shows whichever was started last.
 
-**No directions on the HUD?** While Google Maps is navigating, open the RallyHUD app and read the lines under **Google Maps**:
+**No directions on the HUD?** While Google Maps is navigating, open the RallyHUD app, **Setup → Google Maps directions → If directions don't show**:
 
 | It says | Do this |
 |---|---|

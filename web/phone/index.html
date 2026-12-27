@@ -6,66 +6,79 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="CarHUD">
-<meta name="theme-color" content="#0a0b0d">
+<meta name="apple-mobile-web-app-title" content="RallyHUD">
+<meta name="theme-color" content="#14202b">
 <link rel="manifest" href="/phone/manifest.json">
 <link rel="apple-touch-icon" href="/phone/icon-180.png">
-<title>CarHUD</title>
+<title>RallyHUD</title>
 <link rel="stylesheet" href="/css/carhud.css">
+<link rel="stylesheet" href="/css/app.css">
 <style>
-  body { min-height: 100vh; padding: calc(env(safe-area-inset-top) + 10px) 14px calc(env(safe-area-inset-bottom) + 14px); display: flex; flex-direction: column; gap: 12px; font-size: 16px; }
-  header { display: flex; align-items: center; gap: 8px; }
-  header h1 { font-size: 20px; margin: 0; } header h1 b { color: var(--accent); }
-  .big { font-size: 64px; font-weight: 750; line-height: 1; font-variant-numeric: tabular-nums; }
-  .big small { font-size: 16px; color: var(--dim); font-weight: 400; margin-left: 4px; }
-  button { padding: 12px 14px; font-size: 16px; border-radius: 12px; }
-  button.wide { width: 100%; }
-  .share.on { background: rgba(76,208,125,.15); border-color: var(--ok); color: var(--ok); }
-  input[type=search] { width: 100%; font-size: 17px; padding: 12px 14px; border-radius: 12px; background: var(--panel2); border: 1px solid var(--line); }
-  .results { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-  .res { padding: 10px 12px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line); }
-  .res b { display: block; } .res span { color: var(--dim); font-size: 13px; }
-  .turn { display: grid; grid-template-columns: 76px 1fr; gap: 12px; align-items: center; }
-  .turn .d { font-size: 34px; font-weight: 750; } .turn .s { color: var(--dim); }
-  .warn { color: var(--warn); font-size: 14px; }
-  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .chips button { padding: 6px 10px; font-size: 14px; border-radius: 999px; }
-  .pages { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
-  .pages .on { background: var(--accent); border-color: var(--accent); color: #111; }
-  .fld { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; }
-  .fld select { font-size: 16px; padding: 10px; border-radius: 10px; min-width: 55%; }
-  .app .noapp { display: none !important; }
-  .hidden { display: none !important; }
+  body { max-width: 620px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 8px) 18px calc(env(safe-area-inset-bottom) + 24px); }
+  header { margin-bottom: 10px; } header + .card, header + .hidden + .card { border-top: 0; padding-top: 10px; }
+  .big { font: 700 84px/.85 var(--head); font-variant-numeric: tabular-nums; } .big small { font: 600 22px/1 var(--head); color: var(--dim); margin-left: 6px; }
+  .wide { width: 100%; } .share.on { background: none; box-shadow: inset 0 0 0 2px var(--ok); color: var(--ok); }
+  input[type=search] { width: 100%; font-size: 18px; min-height: 58px; padding: 12px 18px; }
+  .results { display: grid; gap: 8px; margin-top: 10px; } .results:empty, .chips:empty, .note:empty { display: none; }
+  .res { padding: 14px 16px; border-radius: var(--radius); background: var(--panel); cursor: pointer; } .res b { display: block; font: 700 22px/1.15 var(--head); } .res span { color: var(--dim); font-size: 15px; } .res .chips { margin-top: 12px; }
+  .turn { display: grid; grid-template-columns: 76px 1fr; gap: 16px; align-items: center; } .turn .d { font: 700 50px/1 var(--head); } .turn .s { color: var(--dim); font-size: 15px; }
+  .warn { color: var(--warn); font-size: 15px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; } .chips button { min-height: 42px; padding: 8px 15px; font-size: 15px; font-weight: 500; }
+  .pages { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; } .pages button { min-height: 60px; padding: 8px 4px; font: 600 21px/1 var(--head); background: var(--panel); } .pages .on { background: var(--accent); font-weight: 700; }
+  .fld { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 10px; min-height: 48px; } .fld select { width: 54%; flex: none; }
+  .app #navCard { border-top: 0; padding-top: 10px; } .app #link.ok { display: none; }
+  .app .noapp, body:not(.app) .inapp { display: none !important; }
 </style>
 </head>
 <body>
-<header><h1><b>RALLY</b>HUD</h1><span class="grow"></span><span id="link" class="pill">connecting</span></header>
+<header class="top"><a class="back inapp" href="rallyhud:back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H5m6-7-7 7 7 7"/></svg></a><h1><span class="noapp">RallyHUD</span><span class="inapp">Routes and settings</span></h1><span class="grow"></span><span id="link" class="pill">connecting</span></header>
 
 <div id="insecure" class="card hidden">
   <b>Location needs the secure address.</b>
   <div class="note" style="font-size:14px">This page was opened over http, so the browser won't share GPS. <a id="secureLink" style="color:var(--accent)">Open the secure page</a>. The first time, follow the <a href="/phone/setup.html" style="color:var(--accent)">setup steps</a>.</div>
 </div>
 
-<section class="card">
-  <div class="row"><div class="big" id="speed">--<small>km/h</small></div><span class="grow"></span>
+<section class="card noapp">
+  <div class="row"><div class="big" id="speed">–<small>km/h</small></div><span class="grow"></span>
     <div style="text-align:right"><div id="acc" class="muted" style="font-size:13px"></div><div id="hudSrc" class="muted" style="font-size:13px"></div></div></div>
   <button id="share" class="wide share" style="margin-top:12px">Share location with the HUD</button>
   <div class="note" id="shareNote">Keep this page open on the phone mount while driving: phones stop sharing location from background pages.</div>
 </section>
 
-<section class="card">
+<section class="card noapp">
   <div class="row2"><button id="showHud" class="primary">Show HUD</button><a href="/desk/" style="display:contents"><button>Open desk</button></a></div>
   <div class="note">Show HUD makes this phone the HUD screen, full screen. Tap it for Mirror (to lay it on the dash under the windshield), size, height and dimming. For no browser bars at all, add it to the home screen from that page.</div>
 </section>
 
-<section class="card">
+<section class="card noapp">
   <h2>HUD page</h2>
   <div class="pages" id="pages"></div>
-  <label class="fld">Match my speedometer <select id="speedTrim"></select></label>
-  <div class="note">Speedometers read a little high. If yours shows 102 when the HUD shows 100, choose +2%.</div>
-  <div class="row2" style="margin-top:8px"><button id="prev">◀ Previous</button><button id="next">Next ▶</button></div>
-  <a id="apk" class="hidden" href="/phone/rallyhud-remote.apk" style="display:block;margin-top:10px;color:var(--accent)">Get the Android app: location with the screen off, a louder voice, page buttons on the car's screen</a>
+  <div class="row2" style="margin-top:8px"><button id="prev">Previous</button><button id="next">Next</button></div>
+  <a id="apk" class="hidden" href="/phone/rallyhud-remote.apk" style="display:block;margin-top:10px;color:var(--accent);text-align:center">Get the Android app: location with the screen off, a louder voice, page buttons on the car's screen</a>
+</section>
+
+<section class="card" id="navCard">
+  <h2>Where to?</h2>
+  <div id="navActive" class="hidden">
+    <div class="turn"><canvas id="arrow" width="152" height="152" style="width:76px;height:76px"></canvas><div><div class="d" id="tDist"></div><div id="tText"></div><div class="s" id="tLeft"></div></div></div>
+    <div class="warn hidden" id="reroute" style="margin-top:8px">Off the route: finding a new one...</div>
+    <div class="row2" style="margin-top:12px"><button id="end">End</button><button id="again">Reroute</button></div>
+    <button id="saveRoute" class="wide" style="margin-top:8px">Save this route</button>
+  </div>
+  <div id="navIdle">
+    <input type="search" id="q" placeholder="Search for a place or address" autocomplete="off" enterkeyhint="search">
+    <div class="chips" id="recent"></div>
+    <div class="results" id="results"></div>
+    <div class="note" id="navNote"></div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Saved routes</h2>
+  <div class="results" id="saved"></div>
+  <input type="file" id="gpx" accept=".gpx,application/gpx+xml,text/xml,application/xml" class="hidden">
+  <button id="gpxBtn" class="wide" style="margin-top:10px">Add a GPX file</button>
+  <div class="note" id="savedNote">A saved route is followed exactly: leaving it doesn't plan a new one.</div>
 </section>
 
 <section class="card">
@@ -76,8 +89,19 @@
   <label class="fld">Voice <select id="voiceId"></select></label>
   <label class="fld">Volume <select id="voiceVolume"></select></label>
   <label class="fld">Calls come <select id="timing"></select></label>
-  <div class="row2" style="margin-top:8px"><button id="timer">Reset trip timer</button><span></span></div>
   <div class="note" id="roadsNote">With no route set, this phone downloads the roads around you so the co-driver can still read the bends.</div>
+</section>
+
+<section class="card">
+  <h2>Display</h2>
+  <label class="fld">Match my speedometer <select id="speedTrim"></select></label>
+  <div class="note">Speedometers read a little high. If yours shows 102 when the HUD shows 100, choose +2%.</div>
+  <label class="fld">Trip timer <button id="timer" type="button">Reset</button></label>
+</section>
+
+<section class="card noapp">
+  <h2>Trips</h2>
+  <a href="/trips" style="display:contents"><button class="wide">See your recorded trips</button></a>
 </section>
 
 <section class="card">
@@ -85,35 +109,6 @@
   <div id="btLine" class="muted" style="font-size:14px">--</div>
   <button id="pairBtn" class="wide" style="margin-top:10px">Pair this phone</button>
   <div class="note">Opens pairing on the Pi for 3 minutes. Then on this phone: Settings → Bluetooth → CarHUD, and tap Pair.</div>
-</section>
-
-<section class="card" id="navCard">
-  <h2>Navigate</h2>
-  <div id="navActive" class="hidden">
-    <div class="turn"><canvas id="arrow" width="152" height="152" style="width:76px;height:76px"></canvas><div><div class="d" id="tDist"></div><div id="tText"></div><div class="s" id="tLeft"></div></div></div>
-    <div class="warn hidden" id="reroute" style="margin-top:8px">Off the route: finding a new one...</div>
-    <div class="row2" style="margin-top:12px"><button id="end">End</button><button id="again">Reroute</button></div>
-    <button id="saveRoute" class="wide" style="margin-top:8px">Save this route</button>
-  </div>
-  <div id="navIdle">
-    <input type="search" id="q" placeholder="Where to?" autocomplete="off" enterkeyhint="search">
-    <div class="chips" id="recent"></div>
-    <div class="results" id="results"></div>
-    <div class="note" id="navNote"></div>
-  </div>
-</section>
-
-<section class="card">
-  <h2>Trips</h2>
-  <a href="/trips" style="display:contents"><button class="wide">See your recorded trips</button></a>
-</section>
-
-<section class="card">
-  <h2>Saved routes</h2>
-  <div class="results" id="saved"></div>
-  <input type="file" id="gpx" accept=".gpx,application/gpx+xml,text/xml,application/xml" class="hidden">
-  <button id="gpxBtn" class="wide" style="margin-top:10px">Add a GPX file</button>
-  <div class="note" id="savedNote">A saved route is followed exactly: leaving it doesn't plan a new one.</div>
 </section>
 
 <div class="note" id="ver" style="text-align:center;margin:18px 0"></div>
@@ -144,7 +139,7 @@
   api('/api/phone/config').then((c) => { Object.assign(cfg, c); $('#ver').textContent = 'RallyHUD ' + c.version; $('#apk').textContent = $('#apk').textContent.replace('Android app', 'Android app ' + c.appVersion); });
 
   const link = connect({}, {
-    open: () => { if (speaks) tellSpeaks(); roadsAt = null; loadSaved(); $('#link').className = 'pill ok'; $('#link').textContent = 'connected'; },
+    open: () => { if (speaks) tellSpeaks(); roadsAt = null; loadSaved(); $('#link').className = 'pill ok'; $('#link').textContent = 'Connected'; },
     close: () => { $('#link').className = 'pill bad'; $('#link').textContent = 'no connection to the Pi'; },
     message: (m) => {
       if (m.t === 'state') $('#hudSrc').textContent = 'HUD: ' + m.source;
@@ -352,7 +347,7 @@
     $('#navIdle').classList.toggle('hidden', !!active);
     if (!active) return;
     const c = $('#arrow').getContext('2d'); c.clearRect(0, 0, 152, 152);
-    NavIcon.draw(c, 0, 0, 152, nav.arrived ? { type: 'arrive' } : nav.next, '#ff8a2a');
+    NavIcon.draw(c, 0, 0, 152, nav.arrived ? { type: 'arrive' } : nav.next, '#ffd21f');
     $('#tDist').textContent = nav.arrived ? 'Arrived' : nav.next ? NavIcon.dist(nav.next.distance) : '';
     $('#tText').textContent = nav.next && !nav.arrived ? nav.next.text || NavIcon.text(nav.next) : nav.dest || '';
     $('#tLeft').textContent = nav.left !== undefined ? NavIcon.dist(nav.left) + ' left' + (nav.eta ? ' · arrive ' + new Date(nav.eta).toTimeString().slice(0, 5) : '') : '';

@@ -50,6 +50,7 @@ class Rally extends EventEmitter {
         this.gmaps = new GoogleMaps();              // Google Maps' next turn, from the Android app
         this.resetTimer();
         this.road = null; this.at = 0; this.fixAt = 0; this.sent = null; this.roadId = 0;
+        this.dir = dataDir; this.zero = null; this.spot = null; this.aroundId = 0; this.aroundAt = null; this.roadsFrom = null; this._remember();
         phone.on('gps', (g) => this._gps(g));
         phone.on('route', () => this._route());
     }
@@ -78,7 +79,41 @@ class Rally extends EventEmitter {
     resetTimer() { this.trip = { seconds: 0, driven: 0, splits: [], started: false }; }
 
     /* ---------- the road ---------- */
-    setRoads(list) { const n = this.roads.setRoads(list); this.roadsAt = Date.now(); this._pick(); return n; }
+    setRoads(list, old) {
+        const n = this.roads.setRoads(list); this.aroundAt = null; this._pick();
+        // kept for the next start: the map is there before the phone has downloaded anything
+        if (!old) { const g = this.gps || this.spot; this.roadsFrom = g ? [g.lon, g.lat] : null; fs.writeFile(path.join(this.dir, 'streets.json'), JSON.stringify({ when: Date.now(), from: this.roadsFrom, roads: list }), () => {}); }
+        return n;
+    }
+    /** where the car was last, and the streets there */
+    _remember() {
+        const read = (f) => { try { return JSON.parse(fs.readFileSync(path.join(this.dir, f), 'utf8')); } catch (e) { return null; } };
+        const p = read('position.json'), s = read('streets.json');
+        if (p && Number.isFinite(p.lat) && Number.isFinite(p.lon)) this.spot = { lat: p.lat, lon: p.lon, heading: Number.isFinite(p.heading) ? p.heading : null };
+        if (this.spot && this.spot.heading !== null) this.heading = this.spot.heading;
+        if (s && s.roads) try { this.setRoads(s.roads, true); this.roadsFrom = s.from; } catch (e) { /* the phone brings new ones */ }
+    }
+    _keepSpot(g) {
+        if (g.sim) return;                              // a pretend drive
+        const now = Date.now(), was = this.kept;
+        this.spot = { lat: g.lat, lon: g.lon, heading: this.heading === undefined ? null : this.heading };
+        if (was && (now - was.at < 20000 || Math.abs(was.lat - g.lat) + Math.abs(was.lon - g.lon) < 0.0002)) return;
+        this.kept = { at: now, lat: g.lat, lon: g.lon }; fs.writeFile(path.join(this.dir, 'position.json'), JSON.stringify(this.spot), () => {});
+    }
+    /** the map without a route: the streets around the car, in metres from a fixed point. Sent again as the car moves on */
+    _streets(now, speed) {
+        const s = this.spot; if (!s) return null;
+        const far = (o) => Math.hypot((s.lon - o[0]) * Math.cos(s.lat * Math.PI / 180), s.lat - o[1]) * 111195;
+        if (!this.zero || far(this.zero) > 30000) { this.zero = [s.lon, s.lat]; this.aroundAt = null; }
+        const m = Math.PI / 180 * 6371000, k = Math.cos(this.zero[1] * Math.PI / 180), age = (now - this.fixAt) / 1000, fresh = !!this.gps && age < 6, h = this.heading === undefined ? null : this.heading * Math.PI / 180;
+        const go = fresh && h !== null ? speed / 3.6 * Math.min(age, 2) : 0, x = (s.lon - this.zero[0]) * m * k + Math.sin(h || 0) * go, y = (s.lat - this.zero[1]) * m + Math.cos(h || 0) * go;
+        if (!this.aroundAt || Math.hypot(x - this.aroundAt[0], y - this.aroundAt[1]) > 200) {
+            this.aroundAt = [x, y]; let list = [];
+            if (this.roads.origin) { const o = this.roads.toXY(this.zero[0], this.zero[1]); list = this.roads.near([x + o[0], y + o[1]], 900, 260).map((w) => w.map((p) => [Math.round(p[0] - o[0]), Math.round(p[1] - o[1])])); }
+            this.aroundMsg = { t: 'around', id: ++this.aroundId, zero: this.zero, streets: list }; this.emit('road', this.aroundMsg);
+        }
+        return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, h: h === null ? null : Math.round(h * 1000) / 1000, fresh };
+    }
 
     _route() {
         const nav = this.phone.nav;
@@ -97,6 +132,7 @@ class Rally extends EventEmitter {
     _gps(g) {
         this.fixAt = Date.now(); this.gps = g;
         if (g.heading !== null && (g.speed === null || g.speed > 6)) this.heading = g.heading;
+        this._keepSpot(g);
         const nav = this.phone.nav, pr = nav.progress;
         if (this.route && pr && !pr.offRoute && !this.google()) { this.fixPos = (nav.doneExact === undefined ? pr.done : nav.doneExact) * this.route.k; this.free = null; }
         else {
@@ -106,7 +142,7 @@ class Rally extends EventEmitter {
                 const line = Pacenotes.line(a.pts), junctions = a.junction ? [{ at: Math.max(0, line.length - 4), dir: 0, name: '' }] : [];
                 if (a.turned && a.turned.dir) junctions.push({ at: a.turned.len, dir: a.turned.dir, name: a.turned.name });
                 const p = a.pts[a.pts.length - 1];
-                this.free = { line, k: 1, notes: Pacenotes.read(a.pts, junctions), sides: this.roads.near(line.pose(a.at), 700), routed: false, guided: this.gmaps.active(), id: ++this.roadId, end: p };
+                this.free = { line, k: 1, notes: Pacenotes.read(a.pts, junctions), sides: this.roads.near(line.pose(a.at), 700), routed: false, guided: this.gmaps.active(), id: ++this.roadId, end: p, street: this.roads.street() };
                 this.fixPos = a.at;
             }
         }
@@ -151,7 +187,9 @@ class Rally extends EventEmitter {
         if (this.n % 2) return;
         if (at !== null && road && (!this.sent || this.sent.id !== road.id || at > this.sent.to - 900 && this.sent.to < road.line.length - 1 || at < this.sent.from)) this._sendRoad(at);
         else if (at === null && this.sent) { this.sent = null; this.emit('road', { t: 'road', road: null }); }
-        this.emit('frame', this.frame(at));
+        const f = this.frame(at);
+        if (this.mode !== 'demo') { f.here = this._streets(now, v.speed); if (this.road && this.road.street) f.street = this.road.street; }
+        this.emit('frame', f);
     }
 
     _sendRoad(at) {

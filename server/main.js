@@ -86,11 +86,11 @@ const derive = new Derive(cfg);
 let obdHud = {};
 let lastObdPush = 0;
 obd.on('log', log);
-/** Auto: the car over OBD when the adapter answers, else the phone's GPS while it's sharing, else the demo. */
+/** Auto: the car over OBD when the adapter answers, else the phone's GPS while it's sharing; the demo only until it has had a real position once. */
 function autoPick() {
     if (obd.state === 'live' || obd.state === 'waiting') return 'obd';
     if (phone.gpsFresh()) return 'gps';          // the phone sharing its GPS (or the route simulator)
-    return 'demo';
+    return rally.spot ? 'gps' : 'demo';           // it has been in a car: then no made-up drive when the phone is away, but the map where it was
 }
 function reconsider(why) {
     if (!state.auto) return;
@@ -160,7 +160,7 @@ rally.on('settings', (s) => broadcast(Object.assign({ t: 'settings' }, s)));
 rally.on('frame', (m) => toDisplays(m));
 rally.on('road', (m) => toDisplays(m, true));
 /** the co-driver speaks: on the phone that offered to (its sound goes to the car through Android Auto), else on the Pi */
-let appGpsAt = 0, roadsAt = null, roadsAsked = 0;       // the Android app's location, and where the roads we have were downloaded
+let appGpsAt = 0, roadsAt = rally.roadsFrom, roadsAsked = 0;       // the Android app's location, and where the roads we have were downloaded
 const appVoices = new Set();           // open connections from the Android app
 function sendCall(say) {
     // [urgent, rate, bytes] as 32-bit numbers, then the sound; an empty one every few seconds keeps the line open
@@ -721,7 +721,7 @@ const onWs = (c, req) => {
     if (c.wantsLog) logs.forEach((e) => c.send(e));
     if (q.get('target')) {
         c.frames = c.bytes = c.skipped = c.lastFrame = 0; c.minGap = Number(q.get('fps')) > 0 ? 900 / Number(q.get('fps')) : 0;
-        displays.add(c); if (rally.sent) c.send(rally.roadMsg); if (rally.gmaps.icon) c.send(Object.assign({ t: 'navicon' }, rally.gmaps.icon));
+        displays.add(c); if (rally.sent) c.send(rally.roadMsg); if (rally.aroundMsg) c.send(rally.aroundMsg); if (rally.gmaps.icon) c.send(Object.assign({ t: 'navicon' }, rally.gmaps.icon));
     }
 };
 ws.attach(server, (u) => u.split('?')[0] === '/ws', onWs);

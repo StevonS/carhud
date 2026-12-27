@@ -26,8 +26,7 @@ public class PageActivity extends Activity {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        web = new WebView(this); web.setBackgroundColor(0xFF14202B); setContentView(web, new ViewGroup.LayoutParams(-1, -1));
-        web.setOnApplyWindowInsetsListener(new android.view.View.OnApplyWindowInsetsListener() { @Override public android.view.WindowInsets onApplyWindowInsets(android.view.View v, android.view.WindowInsets i) { ((android.view.View) v.getParent()).setPadding(0, i.getSystemWindowInsetTop(), 0, i.getSystemWindowInsetBottom()); return i; } });
+        web = new WebView(this); MainActivity.dress(this, web);
         WebSettings s = web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
         web.setWebViewClient(new WebViewClient() {
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) { if (r.isForMainFrame()) sorry(); }
@@ -70,13 +69,14 @@ public class PageActivity extends Activity {
     }
     private void say(String s) { android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_LONG).show(); }
     private boolean outside(Uri u) {
+        if ("rallyhud".equals(u.getScheme())) { finish(); return true; }                 // the page's own back arrow
         if ("127.0.0.1".equals(u.getHost())) return false;
         try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (ActivityNotFoundException e) { /* nothing opens it */ }
         return true;
     }
     private void go() { if (Hud.get(this).overBluetooth()) web.loadUrl("http://127.0.0.1:" + door.getLocalPort() + (getIntent().hasExtra("page") ? getIntent().getStringExtra("page") : "/phone/?app=1")); else sorry(); }
     private void sorry() {
-        web.loadDataWithBaseURL(null, "<meta name=viewport content='width=device-width'><body style='background:#14202b;color:#f3f6f8;font:18px sans-serif;padding:32px 20px'><h2>The HUD isn't connected</h2><p>This page comes from the Pi over Bluetooth. " + Hud.get(this).bluetooth.state + "</p><p>It opens by itself once it's connected.</p>", "text/html", "utf-8", null);
+        web.loadDataWithBaseURL(null, "<meta name=viewport content='width=device-width'><body style='background:#14202b;color:#f3f6f8;font:17px/1.5 sans-serif;margin:0;padding:18px 20px'><a href='rallyhud:back' style='color:#a9b7c2;text-decoration:none;display:inline-block;padding:12px 0'>Back</a><h2 style='font-size:26px;line-height:1.2;margin:14px 0 10px'>The HUD isn't connected</h2><p style='color:#a9b7c2;margin:0 0 12px'>This page comes from the Pi over Bluetooth, so the car has to be on. It opens by itself once it's connected.</p><p style='color:#a9b7c2;margin:0'>" + android.text.Html.escapeHtml(Hud.get(this).bluetooth.state) + "</p>", "text/html", "utf-8", null);
         web.postDelayed(new Runnable() { @Override public void run() { if (door == null || door.isClosed()) return; if (Hud.get(PageActivity.this).overBluetooth()) go(); else web.postDelayed(this, 2000); } }, 2000);
     }
     private void open(final ServerSocket d) {

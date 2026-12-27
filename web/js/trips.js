@@ -2,6 +2,7 @@
  * from the internet, so it works over the app's Bluetooth line too. */
 (function () {
   'use strict';
+  if (/[?&]app=1/.test(location.search)) document.body.classList.add('app');
   const { api, h, $ } = CarHud, page = $('#page'), NS = 'http://www.w3.org/2000/svg';
   const S = (tag, a, ...kids) => { const e = document.createElementNS(NS, tag); Object.entries(a || {}).forEach(([k, v]) => { if (k.startsWith('on')) e[k] = v; else if (v !== null && v !== undefined) e.setAttribute(k, v); }); kids.forEach((k) => e.append(k)); return e; };
   const isN = (x) => typeof x === 'number' && isFinite(x);
@@ -40,9 +41,9 @@
   const advice = (i) => h('div', { class: 'adv' }, h('span', { class: 'ic ' + i.level, role: 'img', 'aria-label': LEVEL[i.level][1] }, LEVEL[i.level][0]), h('div', {}, h('b', {}, i.title), h('span', { class: 'area' }, i.area), h('p', {}, i.text)));
   async function carePage() {
     const me = ++seq; $('#busy').textContent = 'Loading…';
-    let r; try { r = await get('/api/trips/care'); } catch (e) { if (me === seq) { $('#back').classList.remove('hidden'); fail(e); } return; } finally { if (me === seq) $('#busy').textContent = ''; }
+    let r; try { r = await get('/api/trips/care'); } catch (e) { if (me === seq) { ($('#back').classList.remove('hidden'), $('#out').classList.add('hidden')); fail(e); } return; } finally { if (me === seq) $('#busy').textContent = ''; }
     if (me !== seq) return;
-    $('#title').textContent = document.title = 'Look after your car'; $('#back').classList.remove('hidden');
+    $('#title').textContent = document.title = 'Look after your car'; ($('#back').classList.remove('hidden'), $('#out').classList.add('hidden'));
     const groups = ['act', 'better', 'good'].map((l) => [l, r.items.filter((i) => i.level === l)]).filter((g) => g[1].length);
     page.replaceChildren(h('section', { class: 'card' }, h('h2', {}, 'From your driving'), h('p', { class: 'muted' }, r.items.length ? 'Your last ' + r.trips + (r.trips === 1 ? ' trip, ' : ' trips, ') + n1(r.km) + ' km.' : 'After a few drives, this shows what your own trips say.'), groups.map(([l, a]) => h('div', {}, h('h3', {}, LEVEL[l][1]), a.map(advice)))),
       h('div', { class: 'cols' }, h('section', { class: 'card' }, h('h2', {}, 'Good habits for this car'), r.habits.map((i) => h('div', { class: 'adv plain' }, h('div', {}, h('b', {}, i.title), h('span', { class: 'area' }, i.area), h('p', {}, i.text))))),
@@ -61,7 +62,7 @@
     const me = ++seq; if (!quiet) $('#busy').textContent = 'Loading…';
     let r, tips = null; try { r = await get('/api/trips'); if (r.trips.length) tips = await get('/api/trips/care').catch(() => null); } catch (e) { if (me === seq && !quiet) fail(e); return; } finally { if (me === seq) $('#busy').textContent = ''; }
     if (me !== seq) return;
-    $('#title').textContent = 'Trips'; document.title = 'Trips'; $('#back').classList.add('hidden');
+    $('#title').textContent = 'Trips'; document.title = 'Trips'; $('#back').classList.add('hidden'); $('#out').classList.remove('hidden');
     const from = days ? new Date(new Date().setHours(0, 0, 0, 0) - (days - 1) * 864e5).getTime() : 0, shown = r.trips.filter((t) => !days || t.start >= from || !t.clock), out = [];
     if (r.full) out.push(h('div', { class: 'card err' }, 'The Pi\'s memory card is nearly full, so new trips aren\'t recorded. Delete some trips to make room.'));
     if (r.now) out.push(now(r.now));
@@ -101,7 +102,7 @@
   function ticks(lo, hi, n) { if (hi - lo < 1e-9) { hi += 1; lo -= lo ? 1 : 0; } const raw = (hi - lo) / n, p = 10 ** Math.floor(Math.log10(raw)), k = [1, 2, 2.5, 5, 10].find((x) => x * p >= raw) * p, out = []; for (let v = Math.floor(lo / k + 1e-9) * k; v < hi + k * 0.999; v += k) out.push(Math.round(v * 1e6) / 1e6); return out; }
   const width = () => Math.max(260, Math.min(page.clientWidth || 360, 1150)), decimals = (t) => Math.max(0, ...t.map((v) => (String(v).split('.')[1] || '').length));
   function bars(title, unit, list, wide, full) {
-    const W = (wide || width()) - 34, H = 170, L = 40, B = 24, T = 10, max = Math.max(...list.map((x) => x.v)), ys = full ? [0, 50, 100] : ticks(0, max || 1, 3), top = ys[ys.length - 1], y = (v) => T + (H - T - B) * (1 - v / top), slot = (W - L) / list.length, bw = Math.max(2, Math.min(24, slot - 2));
+    const W = (wide || width()), H = 170, L = 40, B = 24, T = 10, max = Math.max(...list.map((x) => x.v)), ys = full ? [0, 50, 100] : ticks(0, max || 1, 3), top = ys[ys.length - 1], y = (v) => T + (H - T - B) * (1 - v / top), slot = (W - L) / list.length, bw = Math.max(2, Math.min(24, slot - 2));
     const read = h('div', { class: 'read' }), svg = S('svg', { viewBox: '0 0 ' + W + ' ' + H, height: H, role: 'group', 'aria-label': title });
     ys.forEach((v) => svg.append(S('line', { x1: L, x2: W, y1: y(v), y2: y(v), stroke: 'var(--grid)' }), S('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end' }, n1(v, decimals(ys)))));
     const peak = list.reduce((a, x, i) => (x.v > list[a].v ? i : a), 0), show = (x) => read.replaceChildren(h('span', {}, h('b', {}, n1(x.v, x.v < 100 && !full ? 1 : 0) + ' ' + unit), ' ' + x.label + (x.more ? ', ' + x.more : '')));
@@ -119,10 +120,10 @@
   /* ---------- one trip ---------- */
   async function detail(id, quiet) {
     const me = ++seq; if (!quiet) $('#busy').textContent = 'Loading…';
-    let r; try { r = await get('/api/trips/get?id=' + encodeURIComponent(id)); } catch (e) { if (me === seq && !quiet) { $('#back').classList.remove('hidden'); fail(e); } return; } finally { if (me === seq) $('#busy').textContent = ''; }
+    let r; try { r = await get('/api/trips/get?id=' + encodeURIComponent(id)); } catch (e) { if (me === seq && !quiet) { ($('#back').classList.remove('hidden'), $('#out').classList.add('hidden')); fail(e); } return; } finally { if (me === seq) $('#busy').textContent = ''; }
     if (me !== seq) return;
-    const s = r.summary, st = s.stats, c = r.cols, W = width() >= 868 ? (width() - 12) / 2 : width(), meta = {}; r.keys.forEach((k) => { meta[k.key] = k; });
-    $('#title').textContent = called(s); document.title = called(s); $('#back').classList.remove('hidden');
+    const s = r.summary, st = s.stats, c = r.cols, W = width() >= 864 ? (width() - 32) / 2 : width(), meta = {}; r.keys.forEach((k) => { meta[k.key] = k; });
+    $('#title').textContent = called(s); document.title = called(s); ($('#back').classList.remove('hidden'), $('#out').classList.add('hidden'));
     const mx = (k, d) => (st[k] ? n1(st[k].max, d) : '–'), links = [], out = [];
 
     out.push(h('section', { class: 'card' }, h('div', { class: 'muted' }, s.clock ? dayOf(s.start) + ', ' + clock(s.start) + ' to ' + clock(s.start + s.duration * 1000) : 'The Pi didn\'t know the date on this drive', r.live ? ' · still recording' : ''),
@@ -147,10 +148,10 @@
     /** lines over time: series = [[key, name]], one unit, one axis */
     function lines(title, series, o) {
       o = o || {}; series = series.filter(([k]) => c[k] && c[k].some(isN)); if (!series.length) return null;
-      const unit = o.unit !== undefined ? o.unit : meta[series[0][0]].unit, d = o.d === undefined ? 0 : o.d, w = W - 34, H = o.h || 150, L = 44, B = 22, P = 8, all = series.flatMap(([k]) => c[k].filter(isN));
+      const unit = o.unit !== undefined ? o.unit : meta[series[0][0]].unit, d = o.d === undefined ? 0 : o.d, w = W, H = o.h || 150, L = 44, B = 22, P = 8, all = series.flatMap(([k]) => c[k].filter(isN));
       const lo = Math.min(...all, o.zero === false ? Infinity : 0), hi = Math.max(...all), ys = ticks(lo, hi, 3), y0 = ys[0], y1 = ys[ys.length - 1], x = (i) => L + (w - L - 6) * r.t[i] / T, y = (v) => P + (H - P - B) * (1 - (v - y0) / (y1 - y0));
       const svg = S('svg', { viewBox: '0 0 ' + w + ' ' + H, height: H }), read = h('div', { class: 'read' });
-      ys.forEach((v) => svg.append(S('line', { x1: L, x2: w, y1: y(v), y2: y(v), stroke: v === 0 && y0 < 0 ? '#474c55' : 'var(--grid)' }), S('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end' }, n1(v, decimals(ys)))));
+      ys.forEach((v) => svg.append(S('line', { x1: L, x2: w, y1: y(v), y2: y(v), stroke: v === 0 && y0 < 0 ? '#55708a' : 'var(--grid)' }), S('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end' }, n1(v, decimals(ys)))));
       xt.forEach((v, i) => svg.append(S('text', { x: L + (w - L - 6) * v * 60 / T, y: H - 4, 'text-anchor': i ? 'middle' : 'start' }, i ? n1(v, decimals(xt)) : '0 min')));
       const col = (i) => 'var(--s' + (i + 1) + ')';
       series.forEach(([k], j) => {
@@ -160,7 +161,7 @@
         if (series.length === 1 && o.zero !== false) svg.append(S('path', { d: fill, fill: col(j), 'fill-opacity': 0.1 }));
         svg.append(S('path', { d: p, fill: 'none', stroke: col(j), 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
       });
-      const hair = S('line', { y1: P, y2: H - B, stroke: '#9aa1ab', visibility: 'hidden' }), dots = series.map((_, j) => S('circle', { r: 5, fill: col(j), stroke: 'var(--panel)', 'stroke-width': 2, visibility: 'hidden' })); svg.append(hair, ...dots);
+      const hair = S('line', { y1: P, y2: H - B, stroke: '#a9b7c2', visibility: 'hidden' }), dots = series.map((_, j) => S('circle', { r: 5, fill: col(j), stroke: 'var(--bg)', 'stroke-width': 2, visibility: 'hidden' })); svg.append(hair, ...dots);
       const f = (v) => n1(v, d), tell = (i) => read.replaceChildren(...series.map(([k, name], j) => {
         const v = i === null ? null : c[k][i], a = st[k];
         return h('span', {}, series.length > 1 ? h('i', { class: 'key', style: 'background:' + col(j) }) : '', i === null ? (series.length > 1 ? name : (a ? (o.both ? f(a.min) + ' to ' : 'highest ') : '')) : h('b', {}, isN(v) ? f(v) + ' ' + unit : 'no reading'), i === null ? (series.length > 1 ? '' : a ? h('b', {}, f(a.max) + ' ' + unit) : '') : series.length > 1 ? ' ' + name : '');
@@ -203,14 +204,14 @@
       const g = cv.getContext('2d'), R = Math.min(2, window.devicePixelRatio || 1); W = cv.clientWidth; H = cv.clientHeight; if (!W) return; cv.width = W * R; cv.height = H * R; g.scale(R, R);
       z = Math.min((W - 48) / Math.max(x1 - x0, 1e-5), (H - 62) / Math.max(y1 - y0, 1e-5)); to = (p) => [W / 2 + (p[0] - (x0 + x1) / 2) * z, (H - 16) / 2 - (p[1] - (y0 + y1) / 2) * z];
       const key = pick.value, col = r.cols[key] || [], v = col.filter(isN), a = Math.min(...v), b = Math.max(...v), d = b - a < 5 ? 1 : 0; lo.textContent = n1(a, d); hi.textContent = n1(b, d) + ' ' + (meta[key] ? meta[key].unit : '');
-      g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#2a2e35'; g.lineWidth = 9; g.beginPath(); P.forEach((p, i) => { const q = to(p); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.stroke();
+      g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#2b3f50'; g.lineWidth = 9; g.beginPath(); P.forEach((p, i) => { const q = to(p); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.stroke();
       g.lineWidth = 5; for (let i = 1; i < P.length; i++) { const x = col[P[i][2]], s = isN(x) && b > a ? (x - a) / (b - a) : 0, m = to(P[i - 1]), n = to(P[i]); g.strokeStyle = RAMP[Math.min(9, Math.floor(s * 10))]; g.beginPath(); g.moveTo(m[0], m[1]); g.lineTo(n[0], n[1]); g.stroke(); }
-      const mark = (p, t, up) => { const q = to(p); g.fillStyle = '#e4e6ea'; g.strokeStyle = '#14161a'; g.lineWidth = 2; g.beginPath(); g.arc(q[0], q[1], 6, 0, 7); g.fill(); g.stroke(); g.font = '600 13px system-ui, sans-serif'; const w = g.measureText(t).width, x = q[0] + w + 16 > W ? q[0] - w - 11 : q[0] + 11, y = q[1] + (up ? -9 : 17); g.lineWidth = 4; g.strokeText(t, x, y); g.fillText(t, x, y); };
+      const mark = (p, t, up) => { const q = to(p); g.fillStyle = '#f3f6f8'; g.strokeStyle = '#14202b'; g.lineWidth = 2; g.beginPath(); g.arc(q[0], q[1], 6, 0, 7); g.fill(); g.stroke(); g.font = '600 13px system-ui, sans-serif'; const w = g.measureText(t).width, x = q[0] + w + 16 > W ? q[0] - w - 11 : q[0] + 11, y = q[1] + (up ? -9 : 17); g.lineWidth = 4; g.strokeText(t, x, y); g.fillText(t, x, y); };
       mark(P[0], 'Start', true); mark(P[P.length - 1], r.live ? 'Now' : 'End', false);
-      const metre = z / 111195, want = [50, 100, 200, 500, 1000, 2000, 5000, 1e4, 2e4, 5e4, 1e5, 2e5].filter((m) => m * metre < W * 0.35).pop() || 50; g.strokeStyle = '#9aa1ab'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(4, H - 10); g.lineTo(4, H - 5); g.lineTo(4 + want * metre, H - 5); g.lineTo(4 + want * metre, H - 10); g.stroke(); g.fillStyle = '#9aa1ab'; g.font = '12px system-ui, sans-serif'; g.fillText(want < 1000 ? want + ' m' : want / 1000 + ' km', 9, H - 11);
+      const metre = z / 111195, want = [50, 100, 200, 500, 1000, 2000, 5000, 1e4, 2e4, 5e4, 1e5, 2e5].filter((m) => m * metre < W * 0.35).pop() || 50; g.strokeStyle = '#a9b7c2'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(4, H - 10); g.lineTo(4, H - 5); g.lineTo(4 + want * metre, H - 5); g.lineTo(4 + want * metre, H - 10); g.stroke(); g.fillStyle = '#a9b7c2'; g.font = '12px system-ui, sans-serif'; g.fillText(want < 1000 ? want + ' m' : want / 1000 + ' km', 9, H - 11);
       base = g.getImageData(0, 0, cv.width, cv.height); dot();
     }
-    function dot() { if (!base) return; const g = cv.getContext('2d'); g.putImageData(base, 0, 0); if (cur === null) return; let p = P[0]; for (const q of P) { if (q[2] > cur) break; p = q; } const q = to(p); g.fillStyle = '#ff8a2a'; g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.beginPath(); g.arc(q[0], q[1], 8, 0, 7); g.fill(); g.stroke(); }
+    function dot() { if (!base) return; const g = cv.getContext('2d'); g.putImageData(base, 0, 0); if (cur === null) return; let p = P[0]; for (const q of P) { if (q[2] > cur) break; p = q; } const q = to(p); g.fillStyle = '#ffd21f'; g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.beginPath(); g.arc(q[0], q[1], 8, 0, 7); g.fill(); g.stroke(); }
     links.push((i) => { cur = i; dot(); });
     const near = (e) => { if (!to) return; const b = cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; let best = null, bd = 1600; P.forEach((p) => { const q = to(p), d = (q[0] - x) ** 2 + (q[1] - y) ** 2; if (d < bd) { bd = d; best = p[2]; } }); if (best !== null) at(best); else if (e.pointerType === 'mouse') at(null); };
     cv.onpointerdown = near; cv.onpointermove = (e) => { if (e.pointerType === 'mouse' || e.buttons) near(e); };
@@ -219,7 +220,7 @@
   }
   /** grip: braking and accelerating against cornering, one dot a second or so */
   function circle(gg, W) {
-    const w = W - 34, Z = Math.min(w, 320), R = Z / 2 - 22, m = Math.max(0.3, Math.ceil(Math.max(...gg.map((p) => Math.hypot(p[0], p[1]))) * 10) / 10), svg = S('svg', { viewBox: '0 0 ' + Z + ' ' + Z, height: Z, style: 'max-width:' + Z + 'px;margin:auto;display:block', role: 'img', 'aria-label': 'Grip used: braking and accelerating against cornering, up to ' + m + ' g' }), C = Z / 2;
+    const w = W, Z = Math.min(w, 320), R = Z / 2 - 22, m = Math.max(0.3, Math.ceil(Math.max(...gg.map((p) => Math.hypot(p[0], p[1]))) * 10) / 10), svg = S('svg', { viewBox: '0 0 ' + Z + ' ' + Z, height: Z, style: 'max-width:' + Z + 'px;margin:auto;display:block', role: 'img', 'aria-label': 'Grip used: braking and accelerating against cornering, up to ' + m + ' g' }), C = Z / 2;
     [0.5, 1].forEach((k) => svg.append(S('circle', { cx: C, cy: C, r: R * k, fill: 'none', stroke: 'var(--grid)' }), S('text', { x: C + 4, y: C - R * k + 14 }, n1(m * k, 2) + ' g')));
     svg.append(S('line', { x1: C - R, x2: C + R, y1: C, y2: C, stroke: 'var(--grid)' }), S('line', { x1: C, x2: C, y1: C - R, y2: C + R, stroke: 'var(--grid)' }));
     gg.forEach((p) => svg.append(S('circle', { cx: (C + p[0] / m * R).toFixed(1), cy: (C - p[1] / m * R).toFixed(1), r: 3.5, fill: 'var(--s1)', 'fill-opacity': 0.4 })));

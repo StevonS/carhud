@@ -68,7 +68,7 @@ final class TripNote {
     }
     private void show(JSONObject j) {
         String id = j.optString("id"); if (j.isNull("mark") || id.equals(prefs.getString("tripShown", ""))) return;
-        prefs.edit().putString("tripShown", id).putString("tripLast", title(j) + "\n" + text(j)).apply();
+        prefs.edit().putString("tripShown", id).putString("tripDone", j.toString()).apply();
         NotificationManager m = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE); Notification.Builder b;
         try {
             Class<?> k = Class.forName("android.app.NotificationChannel");

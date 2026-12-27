@@ -80,6 +80,9 @@ class Roads {
         return out;
     }
 
+    /** the street the car is on, once it was found */
+    street() { const w = this.last === null ? null : this.ways[this.last]; return w ? w.name : ''; }
+
     fix(f, hint) {
         if (!this.ways.length || f.heading === null || f.heading === undefined) return null;
         const p = this.toXY(f.lon, f.lat), m = this.match(p, f.heading * Math.PI / 180);
@@ -122,14 +125,15 @@ class Roads {
         return pts.length > 1 ? { pts, at, junction, turned } : null;
     }
 
-    /** the roads around a point, for the map */
-    near(p, r) {
+    /** the roads around a point, for the map: the closest ones if there are more than fit */
+    near(p, r, most) {
         const out = [];
         for (const w of this.ways) {
             if (p[0] < w.box[0] - r || p[0] > w.box[2] + r || p[1] < w.box[1] - r || p[1] > w.box[3] + r) continue;
-            out.push(w.pts); if (out.length >= 90) break;
+            let d = Infinity; for (let i = 0; i < w.pts.length; i++) { const e = dist(p, w.pts[i]); if (e < d) d = e; }
+            out.push([Math.min(d, p[0] >= w.box[0] && p[0] <= w.box[2] && p[1] >= w.box[1] && p[1] <= w.box[3] ? r / 3 : d), w.pts]);
         }
-        return out;
+        return out.sort((a, b) => a[0] - b[0]).slice(0, most || 90).map((x) => x[1]);
     }
 }
 /** what to ask the map server for: the roads within 3.5 km */

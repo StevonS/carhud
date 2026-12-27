@@ -105,7 +105,7 @@
     /* ---------- pages ---------- */
     map(s) {
       const g = this.g, cx = 545, cy = 360, scale = clamp(0.95 - s.speed / 260, 0.55, 0.95), road = s.road;
-      if (!road || s.at === null) { this.lost(s); if (s.google) this.strip(s); return; }
+      if (!road || s.at === null) { this.streets(s, cx, cy, scale); if (s.google) this.strip(s); return; }
       const [x, y, h] = road.line.pose(s.at - road.from), car = { x, y, h }, sin = Math.sin(car.h), cos = Math.cos(car.h);
       const to = (p) => { const dx = p[0] - car.x, dy = p[1] - car.y; return [cx + (dx * cos - dy * sin) * scale, cy - (dx * sin + dy * cos) * scale]; };
       const line = (pts, w, color) => { g.strokeStyle = color; g.lineWidth = w; g.lineCap = g.lineJoin = 'round'; g.beginPath(); pts.forEach((p, i) => { const q = to(p); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.stroke(); };
@@ -117,8 +117,24 @@
       if (road.routed && road.ends && i + 180 >= road.pts.length) { const q = to(road.pts[road.pts.length - 1]); g.fillStyle = W; g.beginPath(); g.arc(q[0], q[1], 11, 0, TAU); g.fill(); }
       g.restore();
       g.fillStyle = W; g.beginPath(); g.moveTo(cx, cy - 22); g.lineTo(cx + 17, cy + 18); g.lineTo(cx, cy + 8); g.lineTo(cx - 17, cy + 18); g.closePath(); g.fill();
-      if (!road.routed && !s.google) { this.text(s.offRoute ? 'Off the route' : 'No route set', 785, 420, 28, D, 'right', 600); return; }
+      if (!road.routed && !s.google) { this.fit(s.offRoute ? 'Off the route' : s.street || '', 785, 420, 36, 480, D, 'right'); return; }
       this.strip(s);
+    }
+    /** no road to follow (yet): where the car is among the streets, always. North is up until it has driven a little */
+    streets(s, cx, cy, scale) {
+      const g = this.g, p = s.here, A = this.around; if (!p) { this.lost(s); return; }
+      const h = p.h || 0, sin = Math.sin(h), cos = Math.cos(h), to = (q) => { const dx = q[0] - p.x, dy = q[1] - p.y; return [cx + (dx * cos - dy * sin) * scale, cy - (dx * sin + dy * cos) * scale]; };
+      const line = (pts, w, color) => { g.strokeStyle = color; g.lineWidth = w; g.lineCap = g.lineJoin = 'round'; g.beginPath(); pts.forEach((q, i) => { const a = to(q); i ? g.lineTo(a[0], a[1]) : g.moveTo(a[0], a[1]); }); g.stroke(); };
+      // where we've been: all there is to see until the streets are here
+      const zero = A ? String(A.zero) : ''; if (this.trailOf !== zero) { this.trail = []; this.trailOf = zero; }
+      const t = this.trail[this.trail.length - 1]; if (p.fresh && (!t || Math.hypot(t[0] - p.x, t[1] - p.y) > 8)) { this.trail.push([p.x, p.y]); if (this.trail.length > 150) this.trail.shift(); }
+      const list = A ? A.streets : [];
+      g.save(); g.beginPath(); g.rect(285, 30, 515, 400); g.clip();
+      list.forEach((q) => line(q, 6, F)); if (this.trail.length > 1) line(this.trail.concat([[p.x, p.y]]), 6, D);
+      g.restore();
+      const c = p.fresh ? W : D; g.fillStyle = c;
+      if (p.h === null) { g.beginPath(); g.arc(cx, cy, 13, 0, TAU); g.fill(); } else { g.beginPath(); g.moveTo(cx, cy - 22); g.lineTo(cx + 17, cy + 18); g.lineTo(cx, cy + 8); g.lineTo(cx - 17, cy + 18); g.closePath(); g.fill(); }
+      const say = !p.fresh ? 'Last known position' : !list.length ? 'Loading the streets' : ''; if (say) this.text(say, 785, 420, 32, D, 'right', 600);
     }
     /** the next turn along the top, what's left at the bottom */
     strip(s) {
@@ -139,7 +155,7 @@
     /** nothing known about the road: say why */
     lost(s) {
       this.text(s.gps ? 'Finding the road' : 'No position', 290, 190, 64, D);
-      this.text(s.gps ? 'Waiting for the map from the phone' : 'Share location in the phone app', 290, 236, 34, D, 'left', 600);
+      this.text(s.gps ? 'The notes start once you drive' : 'Share location in the phone app', 290, 236, 34, D, 'left', 600);
     }
 
     codriver(s, next, dist, care) {

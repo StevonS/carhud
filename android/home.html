@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RallyHUD</title>
+<!-- The app's own two screens: home (for driving) and setup. Part of the app, so they work without the Pi. build.sh puts
+     web/css/app.css and its fonts in here. MainActivity calls show(state) and hears taps through RallyHUD.act(name, value). -->
+<style>/*APP.CSS*/</style>
+<style>
+  main { max-width: 560px; margin: 0 auto; padding: 8px 18px 40px; } main[hidden] { display: none; }
+  .state { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 15px; min-height: 24px; margin: -6px 0 18px; } .state i { width: 10px; height: 10px; border-radius: 50%; background: var(--warn); } .up .state i { background: var(--ok); }
+  h1.name { font-size: 42px; }
+  /* the pages, as the HUD draws them */
+  .pages { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .pages button { --a: var(--accent); --b: var(--text); --c: #ff5a4c; flex-direction: column; gap: 8px; padding: 16px 4px 13px; min-height: 124px; background: var(--panel); font: 600 21px/1 var(--head); }
+  .pages svg { width: 58px; height: 58px; } .pages button:active { background: var(--panel2); }
+  .pages button[aria-pressed=true] { --a: var(--on); --b: var(--on); --c: var(--on); background: var(--accent); color: var(--on); font-weight: 700; }
+  body:not(.up) .pages { opacity: .5; }
+  .todo { width: 100%; justify-content: flex-start; text-align: left; gap: 14px; margin-bottom: 18px; background: var(--warn); color: #1b1206; padding: 12px 16px; } .todo:active { background: #e88a3d; } .todo b { display: block; font: 700 21px/1.15 var(--head); } .todo span span { font-weight: 400; font-size: 15px; } .todo svg { margin-left: auto; }
+  .find { width: 100%; justify-content: flex-start; margin: 20px 0 6px; gap: 12px; min-height: 58px; font-weight: 500; font-size: 17px; } .find svg { width: 22px; height: 22px; color: var(--accent); }
+  .line { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 76px; padding: 14px 0; border-radius: 0; background: none; border-bottom: 1px solid var(--line); text-align: left; justify-content: flex-start; font-weight: 400; } .line:last-child { border-bottom: 0; }
+  button.line:hover { border-color: var(--line); } button.line:active { background: var(--panel); } .line > div { flex: 1; min-width: 0; } .line b { display: block; font: 700 23px/1.15 var(--head); } .line span { color: var(--dim); font-size: 15px; line-height: 1.4; display: block; } .line .go { flex: none; width: 12px; color: var(--dim); }
+  .line > .grade { flex: none; font: 700 46px/1 var(--head); color: var(--accent); min-width: 44px; text-align: right; }
+  .switch { flex: none; width: 58px; min-height: 34px; height: 34px; padding: 0; border-radius: 17px; background: var(--line); position: relative; } .switch::after { content: ''; position: absolute; left: 4px; top: 4px; width: 26px; height: 26px; border-radius: 50%; background: var(--text); transition: transform .15s; } .switch::before { content: ''; position: absolute; inset: -9px; }
+  .switch[aria-checked=true] { background: var(--accent); } .switch[aria-checked=true]::after { transform: translateX(24px); background: var(--on); }
+  .small { min-height: 40px; padding: 8px 14px; font-size: 15px; }
+  /* setup */
+  .step { display: grid; grid-template-columns: 30px 1fr; gap: 0 14px; padding: 22px 0; border-top: 1px solid var(--line); } .step:first-of-type { border-top: 0; padding-top: 8px; }
+  .step > svg { width: 28px; height: 28px; } .step > .tick { color: var(--ok); } .step > .open { color: var(--warn); } .step > .info { color: var(--dim); }
+  .step h2 { font-size: 24px; padding-top: 1px; } .step .now { font-weight: 600; font-size: 15px; margin-top: 4px; } .step .now.bad { color: var(--warn); } .step p { color: var(--dim); font-size: 15px; margin-top: 6px; } .step .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; } .acts:empty { display: none !important; }
+  details { margin-top: 0; } .acts + details, p + details { margin-top: 10px; } summary { color: var(--text); font-weight: 600; font-size: 15px; min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; } summary::-webkit-details-marker { display: none; } summary::before { content: ''; width: 7px; height: 7px; border: solid var(--dim); border-width: 0 2px 2px 0; transform: rotate(-45deg); margin: 0 4px 0 2px; } details[open] > summary::before { transform: rotate(45deg); }
+  ol { margin: 4px 0 0; padding-left: 22px; color: var(--dim); font-size: 15px; } li { margin-bottom: 8px; } li::marker { color: var(--text); font-weight: 600; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.55 system-ui, Roboto, sans-serif; color: var(--dim); margin: 0 0 12px; }
+  .about { color: var(--dim); font-size: 14px; padding-top: 22px; border-top: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<main id="home">
+  <div class="top"><h1 class="name">RallyHUD</h1></div>
+  <div class="state" role="status"><i></i><span id="state">Looking for the HUD</span></div>
+  <button class="todo hidden" id="todo"><span><b id="todoN"></b><span id="todoWhat"></span></span><svg width="12" height="20" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m2 2 8 8-8 8"/></svg></button>
+  <div class="pages" id="pages" role="group" aria-label="What the HUD shows"></div>
+  <button class="find" data-act="routes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V13l12-5V3"/><circle cx="17" cy="4" r="2.2" fill="currentColor" stroke="none"/></svg>Routes and settings</button>
+  <button class="line" data-act="trips"><div><b>Trips</b><span id="trip"></span></div><span class="grade" id="grade"></span></button>
+  <div class="line"><div><b id="voiceName">Co-driver's voice</b><span id="voiceNote"></span></div><button class="small" data-act="hear">Hear it</button><button class="switch" role="switch" id="voice" aria-labelledby="voiceName" data-act="voice"></button></div>
+  <button class="line" id="toSetup"><div><b>Setup</b><span id="setupNote"></span></div><svg class="go" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m2 2 8 8-8 8"/></svg></button>
+</main>
+<main id="setup" hidden>
+  <div class="top"><button class="back" id="back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H5m6-7-7 7 7 7"/></svg></button><h1>Setup</h1></div>
+  <div id="steps"></div>
+  <p class="about" id="about"></p>
+</main>
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id), act = (n, v) => window.RallyHUD && window.RallyHUD.act(n, v || '');
+  const el = (t, p, ...k) => { const e = document.createElement(t); Object.entries(p || {}).forEach(([a, v]) => (a.startsWith('on') ? (e[a] = v) : e.setAttribute(a, v))); e.append(...k); return e; };
+  // the same drawings as on the car's screen (android/icons.html): --a yellow, --b white, --c red
+  const DRAW = {
+    map: '<path d="M80 212v-62l96-40V48" fill="none" stroke="var(--a)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><circle cx="176" cy="48" r="22" fill="var(--b)"/>',
+    codriver: '<path d="M34 206v-66q0-44 42-44h6" fill="none" stroke="var(--a)" stroke-width="26"/><path d="m78 56 54 40-54 40z" fill="var(--a)"/><path d="M196 206v-34h-62v-20l40-80h30l-40 76h32v-32h26v32h16v24h-16v34z" transform="translate(12 0)" fill="var(--b)"/>',
+    engine: [0, 1, 2, 3, 4, 5, 6].map((i) => '<path d="M' + (34 + i * 28) + ' 208v-' + (50 + i * 20) + 'h19v' + (50 + i * 20) + 'z" fill="var(--' + (i > 5 ? 'c' : i > 4 ? 'a' : 'b') + ')"/>').join(''),
+    timer: '<circle cx="128" cy="144" r="74" fill="none" stroke="var(--b)" stroke-width="17"/><path d="m128 144 34-40" stroke="var(--a)" stroke-width="17" stroke-linecap="round"/><path d="M106 30h44v24h-44z" fill="var(--b)"/>',
+    grip: '<g fill="none" stroke="var(--b)" stroke-width="12"><circle cx="128" cy="128" r="88"/><circle cx="128" cy="128" r="43"/></g><circle cx="164" cy="94" r="25" fill="var(--a)"/>',
+    night: '<path d="M126 44a86 86 0 1 0 86 104 74 74 0 0 1-86-104z" fill="var(--a)"/>',
+  };
+  const NAMES = [['map', 'Map'], ['codriver', 'Co-driver'], ['engine', 'Engine'], ['timer', 'Timer'], ['grip', 'G-force'], ['night', 'Night']];
+  NAMES.forEach(([id, n]) => { const b = el('button', { 'aria-pressed': 'false', onclick: () => { act('page', id); press(id); } }); b.dataset.page = id; b.innerHTML = '<svg viewBox="0 0 256 256" aria-hidden="true">' + DRAW[id] + '</svg>'; b.append(n); $('pages').append(b); });
+  const press = (id) => document.querySelectorAll('[data-page]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.page === id));
+  document.querySelectorAll('[data-act]').forEach((b) => { b.onclick = () => act(b.dataset.act); });
+
+  const TICK = '<svg class="tick" viewBox="0 0 28 28" role="img" aria-label="Done"><circle cx="14" cy="14" r="13" fill="currentColor"/><path d="m8 14.5 4 4 8-9" fill="none" stroke="#14202b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    OPEN = '<svg class="open" viewBox="0 0 28 28" role="img" aria-label="To do"><circle cx="14" cy="14" r="11.5" fill="none" stroke="currentColor" stroke-width="3"/></svg>',
+    INFO = '<svg class="info" viewBox="0 0 28 28" aria-hidden="true"><path d="M3 7h22v13H3zM9 24h10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const help = (title, ...k) => { const d = el('details', {}, el('summary', {}, title), ...k); d.dataset.key = title; return d; }, list = (...a) => el('ol', {}, ...a.map((x) => el('li', {}, x)));
+  /** what has to be on for everything to work: short name, done or not, what it says now, why, what to tap, more */
+  function steps(s) {
+    const B = (t, n, first) => [t, n, first];
+    return [
+      { id: 'Bluetooth', done: s.bt.allowed && (s.bt.paired || s.bt.up), now: s.bt.up ? 'Connected' : !s.bt.allowed ? 'Not allowed yet' : s.bt.state,
+        why: 'Pair the phone with CarHUD once. After that it connects by itself, and no Wi-Fi is needed.', acts: [s.bt.allowed ? B('Bluetooth settings', 'bt', !s.bt.paired && !s.bt.up) : B('Allow Bluetooth', 'bt', true)],
+        more: [help('Keep music and calls on the car', el('p', {}, 'In the phone\'s Bluetooth settings, open CarHUD and turn off Media audio and Phone calls.')),
+          help('If it keeps dropping', el('p', {}, 'The last connections, and why each one ended:'), el('pre', {}, s.bt.history || 'Nothing yet.'), el('button', { class: 'small', onclick: (e) => copy(e, 'copyLinks') }, 'Copy the connection history'))] },
+      { id: 'Keep running', done: s.battery, now: s.battery ? 'Keeps running with the screen off' : 'The phone may put the app to sleep', why: 'Without this, the connection can drop when the phone\'s screen goes dark.', acts: s.battery ? [] : [B('Let it keep running', 'battery', true)],
+        more: [help('On a Samsung', el('p', {}, 'Also go to Settings, Battery, Background usage limits, Never sleeping apps, and add RallyHUD.'))] },
+      { id: 'Location', done: s.location.wanted && s.location.allowed, now: s.location.status || (s.location.wanted ? 'Sharing with the HUD' : 'Off'), bad: !!s.location.status && !s.location.allowed,
+        why: 'For the map, the co-driver\'s notes and your trips. It works with the screen off and only uses GPS near the HUD.', acts: [s.location.wanted ? B('Stop sharing', 'location') : B('Share location', 'location', true)] },
+      { id: 'Google Maps directions', done: s.maps.allowed, now: s.maps.allowed ? 'Your next turn shows on the HUD' : 'Not allowed yet', why: 'Navigate in Google Maps as usual. RallyHUD reads only that notification, and sends it only to the Pi.', acts: [B(s.maps.allowed ? 'Notification access' : 'Allow it', 'maps', !s.maps.allowed)],
+        more: [s.maps.allowed ? null : help('If the switch is greyed out', list('Open RallyHUD\'s app settings with the button below.', 'Tap the three dots at the top, then Allow restricted settings.', 'Come back and try again.'), el('button', { class: 'small', onclick: () => act('appinfo') }, 'Open app settings')),
+          help('If directions don\'t show', el('pre', {}, s.maps.report), el('button', { class: 'small', onclick: (e) => copy(e, 'copyMaps') }, 'Copy what Google Maps said'))].filter(Boolean) },
+      { id: 'Car screen', info: true, now: '', why: 'Puts RallyHUD\'s page list on the car\'s touchscreen, through Android Auto.',
+        acts: [], more: [help('How to add it', list('Search the phone\'s Settings for Android Auto and open it.', 'At the bottom, tap Version. Keep tapping the version line until it offers developer settings, and accept.', 'Tap the three dots at the top, then Developer settings, and turn on Unknown sources.', 'In Customize launcher, tick RallyHUD.', 'Disconnect the phone from the car and connect it again.'))] },
+    ];
+  }
+  function copy(e, what) { act(what); const b = e.target, t = b.textContent; b.textContent = 'Copied'; setTimeout(() => { b.textContent = t; }, 1500); }
+  let drawn = '';
+  function drawSteps(s) {
+    const key = JSON.stringify([s.bt, s.battery, s.location, s.maps]); if (key === drawn) return; drawn = key;
+    const open = Array.from(document.querySelectorAll('#steps details[open]')).map((d) => d.dataset.key);
+    $('steps').replaceChildren(...steps(s).map((x) => {
+      const box = el('section', { class: 'step' }); box.innerHTML = x.info ? INFO : x.done ? TICK : OPEN;
+      box.append(el('div', {}, el('h2', {}, x.id), x.now ? el('div', { class: 'now' + (x.bad ? ' bad' : '') }, x.now) : '', el('p', {}, x.why), el('div', { class: 'acts' }, ...x.acts.map(([t, n, first]) => el('button', { class: first ? 'primary' : 'small', onclick: () => act(n) }, t))), ...(x.more || [])));
+      box.querySelectorAll('details').forEach((d) => { d.open = open.includes(d.dataset.key); }); return box;
+    }));
+  }
+
+  window.show = function (s) {
+    document.body.classList.toggle('up', s.up);
+    $('state').textContent = s.up ? 'Connected over ' + s.over : !s.bt.allowed ? 'Bluetooth isn\'t allowed yet' : 'Looking for the HUD. It connects by itself when the car is on.';
+    press(s.up ? s.page : '');
+    const left = steps(s).filter((x) => !x.info && !x.done);
+    $('todo').classList.toggle('hidden', !left.length); $('todoN').textContent = left.length === 1 ? 'One thing left to set up' : left.length + ' things left to set up'; $('todoWhat').textContent = left.map((x) => x.id).join(', ');
+    $('setupNote').textContent = left.length ? 'Connection, location and directions' : 'Everything is on';
+    const t = s.trip; $('grade').textContent = t && t.grade || ''; $('trip').textContent = t ? 'Last one: ' + t.km + ' km, ' + t.time + (t.alerts && t.alerts.length ? '. ' + t.alerts[0] : '') : 'Every drive is recorded and graded here';
+    $('voice').setAttribute('aria-checked', s.voice); $('voiceNote').textContent = s.voice ? 'Plays through the car' : 'Off in this app';
+    drawSteps(s);
+    $('about').textContent = 'App ' + s.app + (s.hud ? ', HUD ' + s.hud : '') + '. ' + (s.newer ? 'App ' + s.newer + ' is available on the Pi: open http://carhud.local/phone in your browser.' : s.older ? 'The HUD is older than this app: run carhud update on the Pi.' : '');
+  };
+  const go = () => { const setup = location.hash === '#setup'; $('home').hidden = setup; $('setup').hidden = !setup; scrollTo(0, 0); };
+  $('todo').onclick = $('toSetup').onclick = () => { location.hash = 'setup'; }; $('back').onclick = () => history.back(); window.addEventListener('hashchange', go); go();
+  act('ready');
+})();
+</script>
+</body>
+</html>
