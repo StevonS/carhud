@@ -45,7 +45,7 @@ public class LocationService extends Service implements LocationListener {
     private ConnectivityManager.NetworkCallback mobileAsk;
     private volatile Network mobile;
     private boolean running, near;
-    private int misses;
+    private long lost;                                              // since when nothing gets through; 0: all is well
     private volatile boolean downloading;
 
     static boolean wanted(Context c) { return c.getSharedPreferences("rallyhud", 0).getBoolean("location", false); }
@@ -83,7 +83,7 @@ public class LocationService extends Service implements LocationListener {
         work.postDelayed(this, hud.reachable() ? 8000 : 4000);
     } };
     private void arrive() {
-        near = true; misses = 0; awake.acquire(); wifiLock.acquire();
+        near = true; lost = 0; awake.acquire(); wifiLock.acquire();
         // the car's Wi-Fi has no internet: keep mobile data up beside it for the map
         mobileAsk = new ConnectivityManager.NetworkCallback() { @Override public void onAvailable(Network n) { mobile = n; } @Override public void onLost(Network n) { mobile = null; } };
         try { cm.requestNetwork(new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), mobileAsk); } catch (RuntimeException e) { mobileAsk = null; }
@@ -106,11 +106,14 @@ public class LocationService extends Service implements LocationListener {
             l.hasSpeed() ? String.format(Locale.US, "%.2f", l.getSpeed()) : "null", l.hasBearing() ? String.format(Locale.US, "%.1f", l.getBearing()) : "null");
         Hud hud = Hud.get(this);
         try {
-            String r = hud.client.gps(hud, j); misses = 0;
+            String r = hud.client.gps(hud, j); lost = 0;
             say("Sharing with the HUD, accurate to " + Math.round(l.getAccuracy()) + " m.");
             if (r.contains("\"url\"")) roads(new JSONObject(r));
         } catch (JSONException e) { /* no roads this time */ } catch (IOException e) {
-            if (++misses >= 5) { leave(); say("Lost the HUD. Waiting for it to come back."); work.postDelayed(look, 4000); }
+            // the GPS stays warm for a few minutes: most gaps are short, and it needs a while to find itself again
+            long t = android.os.SystemClock.elapsedRealtime(); if (lost == 0) lost = t;
+            if (t - lost > 5000) say("Lost the HUD. Waiting for it to come back.");
+            if (t - lost > 180000) { leave(); work.postDelayed(look, 4000); }
         }
     }
     @Override public void onStatusChanged(String p, int s, Bundle b) { }

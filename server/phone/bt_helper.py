@@ -353,16 +353,21 @@ class AppLine(dbus.service.Object):
         device = str(device)
         old = self.links.pop(device, None)
         if old:
-            old.close()
+            old.close('it connected again')
         name = self.owner.devices.get(device, {}).get('Alias') or 'a phone'
         link = [None]
 
         def closed():
             if self.links.get(device) is link[0]:
                 del self.links[device]
-                log('info', '%s: app disconnected' % name)
+                self.owner.keep_clear(900)
+                n = int(time.monotonic() - link[0].since)
+                log('info', '%s: app disconnected after %s: %s' % (name, '%d s' % n if n < 120 else '%d min' % (n // 60), link[0].why or 'closed'))
+                GLib.idle_add(self.owner.emit)
         link[0] = self.links[device] = bt_link.Link(fd.take(), PORT, closed)
         log('info', '%s: app connected over Bluetooth' % name)
+        self.owner.hush()
+        self.owner.emit()
         addr = self.owner.devices.get(device, {}).get('Address')
         if addr and addr not in self.owner.app_users:
             self.owner.app_users.insert(0, addr)
@@ -372,7 +377,7 @@ class AppLine(dbus.service.Object):
     def RequestDisconnection(self, device):
         link = self.links.pop(str(device), None)
         if link:
-            link.close()
+            link.close('disconnected by the phone or by BlueZ')
 
     @dbus.service.method('org.bluez.Profile1', in_signature='', out_signature='')
     def Release(self):
@@ -395,6 +400,7 @@ class Bt:
         self.emit_timer = None
         self.recent, self.app_users = self.load_recent()
         self.reconnecting = False
+        self.clear_until = time.monotonic() + 60 if self.app_users else 0
         self.window_until = 0
         self.moaned = None
         self.ticking = False
@@ -408,6 +414,8 @@ class Bt:
         """Runs every 3 s: no adapter (yet, or since Bluetooth restarted)? See if there's one now."""
         if not self.adapter:
             self.setup()
+        elif not self.app.links and time.monotonic() > self.clear_until:
+            self.advertise()
         return True
 
     def moan(self, text):
@@ -473,8 +481,22 @@ class Bt:
     def props_if(self, path, _iface=None):
         return dbus.Interface(self.bus.get_object(BLUEZ, path), PROPS)
 
+    # ---------- room for the Android app: the Pi has one radio, and while it calls another phone nobody can call it ----------
+    def keep_clear(self, seconds):
+        self.clear_until = max(self.clear_until, time.monotonic() + seconds)
+
+    def hush(self):
+        """the app is on: stop calling out to iPhones; look() starts it again when the app has been away for a while"""
+        if self.adv_on and self.adapter:
+            self.adv_on = False
+            try:
+                dbus.Interface(self.bus.get_object(BLUEZ, self.adapter), 'org.bluez.LEAdvertisingManager1').UnregisterAdvertisement(
+                    Advert.PATH, reply_handler=ignore, error_handler=ignore)
+            except dbus.exceptions.DBusException:
+                pass
+
     def advertise(self):
-        if not self.advert or self.adv_on or not self.adapter:
+        if not self.advert or self.adv_on or not self.adapter or time.monotonic() < self.clear_until or self.app.links:
             return
         try:
             mgr = dbus.Interface(self.bus.get_object(BLUEZ, self.adapter), 'org.bluez.LEAdvertisingManager1')
@@ -620,7 +642,7 @@ class Bt:
     def reconnect_tick(self):
         """No phone connected: try the paired ones, most recent first (phones also reconnect by themselves).
         Not the ones with the Android app: it calls us, and a full connection would pull its music away from the car."""
-        if not self.adapter or self.reconnecting or any(d.get('Connected') for d in self.devices.values()):
+        if not self.adapter or self.reconnecting or time.monotonic() < self.clear_until or any(d.get('Connected') for d in self.devices.values()):
             return True
         order = {a: i for i, a in enumerate(self.recent)}
         cands = sorted((p for p, d in self.devices.items() if d.get('Paired') and d.get('Trusted') and d.get('Address') not in self.app_users),
@@ -697,7 +719,7 @@ class Bt:
                      'positionAt': int(p.get('_posAt', time.time()) * 1000)}
         tp = self.transport()
         vol = self.transports[tp].get('Volume') if tp else None
-        out({'t': 'state', 'adapter': a, 'devices': devs, 'media': media, 'volume': vol})
+        out({'t': 'state', 'adapter': a, 'devices': devs, 'media': media, 'volume': vol, 'app': bool(self.app.links)})
         return False
 
     # ---------- commands from the server ----------
@@ -710,6 +732,8 @@ class Bt:
                 if not self.adapter:
                     return log('error', 'no Bluetooth adapter, so phones cannot find the Pi (is Bluetooth blocked? try: carhud phone --check)')
                 self.window_until = time.time() + secs if m.get('on', True) else 0
+                if m.get('on', True):
+                    self.clear_until = 0        # a new phone, an iPhone perhaps
                 ad = self.props_if(self.adapter)
                 ad.Set(ADAPTER, 'Powered', dbus.Boolean(True))
                 ad.Set(ADAPTER, 'Pairable', dbus.Boolean(True))

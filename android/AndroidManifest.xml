@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ca.rallyhud.remote" android:versionCode="6" android:versionName="4.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ca.rallyhud.remote" android:versionCode="7" android:versionName="4.1">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <queries><package android:name="com.google.android.apps.maps" /></queries>
@@ -27,6 +29,12 @@
         </service>
         <!-- initOrder stands in for foregroundServiceType="location" (8), which the packaged SDK is too old to know: build.sh swaps it -->
         <service android:name=".LocationService" android:exported="false" android:initOrder="8" />
+        <!-- the same trick: "connectedDevice" (16) -->
+        <service android:name=".LinkService" android:exported="false" android:initOrder="16" />
+        <!-- exported because Android's Bluetooth part isn't the system itself; only it can send this one -->
+        <receiver android:name=".LinkService$Nearby" android:exported="true">
+            <intent-filter><action android:name="android.bluetooth.device.action.ACL_CONNECTED" /></intent-filter>
+        </receiver>
         <!-- reads Google Maps' next turn, once you allow it in the phone's settings; every other notification is ignored -->
         <service android:name=".MapsListener" android:exported="true" android:label="RallyHUD: Google Maps directions" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>

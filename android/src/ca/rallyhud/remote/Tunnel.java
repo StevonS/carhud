@@ -17,7 +17,7 @@ import java.util.zip.GZIPOutputStream;
 
 /** The HUD's commands over one Bluetooth connection. The other end is server/phone/bt_link.py, which explains the frames. Plain Java, for tests. */
 public class Tunnel {
-    private static final int MORE = 0x8000, OPEN = 0x4000, DATA = 0x2000, CLOSE = 0x1000, PIECE = 8192;
+    private static final int MORE = 0x8000, OPEN = 0x4000, DATA = 0x2000, CLOSE = 0x1000, PING = 0x0800, PIECE = 8192, STEP = 3 * PIECE;
     private static final byte[] NOTHING = new byte[0];
     private final Map<Integer, LinkedBlockingQueue<byte[]>> pipes = new HashMap<Integer, LinkedBlockingQueue<byte[]>>();
     private static final class Msg { int status; byte[] data; }
@@ -30,10 +30,23 @@ public class Tunnel {
     private final Map<Integer, Wait> waits = new HashMap<Integer, Wait>();
     private int ids;
     private volatile boolean alive = true;
+    private volatile long heard = System.nanoTime();
+    /** why it ended, for the app's screen */
+    public volatile String why = "";
+    private static final int QUIET = 20;                                // seconds without a sign of life: the line is dead
 
     public Tunnel(InputStream in, OutputStream out, Closeable socket) {
         this.in = new DataInputStream(in); this.out = out; this.socket = socket;
         Thread t = new Thread("tunnel") { @Override public void run() { read(); } }; t.setDaemon(true); t.start();
+        // one asks for a sign of life every 5 s, the other only watches: a write to a dead line can hang the first one
+        Thread p = new Thread("ping") { @Override public void run() { try { while (alive) { ping(4000); Thread.sleep(5000); } } catch (IOException e) { /* closed */ } catch (InterruptedException e) { /* same */ } } }; p.setDaemon(true); p.start();
+        Thread d = new Thread("watch") { @Override public void run() { try { while (alive) { Thread.sleep(1000); if (System.nanoTime() - heard > QUIET * 1000000000L) end("no answer for " + QUIET + " s"); } } catch (InterruptedException e) { /* never */ } } }; d.setDaemon(true); d.start();
+    }
+    private void end(String w) { if (alive && why.isEmpty()) why = w; close(); }
+    /** there and back; false if it took too long. The Pi answers in order, so everything sent before this has arrived */
+    private boolean ping(int timeout) throws IOException, InterruptedException {
+        Wait w = new Wait(); int id; synchronized (waits) { id = ++ids; waits.put(id, w); }
+        try { frame(id, PING, NOTHING, 0, 0); return w.got.poll(timeout, TimeUnit.MILLISECONDS) != null; } finally { forget(id); }
     }
     public boolean alive() { return alive; }
     public void close() {
@@ -48,7 +61,7 @@ public class Tunnel {
     private void read() {
         try {
             while (alive) {
-                int id = in.readInt(), f = in.readUnsignedShort(), n = in.readUnsignedShort(); byte[] b = new byte[n]; in.readFully(b);
+                int id = in.readInt(), f = in.readUnsignedShort(), n = in.readUnsignedShort(); byte[] b = new byte[n]; in.readFully(b); heard = System.nanoTime();
                 if ((f & (DATA | CLOSE)) != 0) { synchronized (pipes) { LinkedBlockingQueue<byte[]> q = pipes.get(id); if (q != null) q.add((f & DATA) != 0 ? b : NOTHING); } continue; }
                 Wait w; synchronized (waits) { w = waits.get(id); }
                 if (w == null) continue;                                    // an answer nobody waits for any more
@@ -56,7 +69,7 @@ public class Tunnel {
                 if ((f & MORE) != 0) continue;
                 Msg m = new Msg(); m.status = f & ~MORE; m.data = w.parts.toByteArray(); w.parts.reset(); w.got.add(m);
             }
-        } catch (IOException e) { /* out of range, or switched off */ }
+        } catch (IOException e) { end("Bluetooth dropped (" + e.getMessage() + ")"); }
         close();
     }
     private int send(String method, String path, String body, Wait w) throws IOException {
@@ -64,6 +77,8 @@ public class Tunnel {
         byte[] d = z.toByteArray(); int id; synchronized (waits) { id = ++ids; waits.put(id, w); }
         for (int at = 0; at < d.length; at += PIECE) {
             int n = Math.min(PIECE, d.length - at); frame(id, at + n < d.length ? MORE : 0, d, at, n);
+            // Android's Bluetooth takes in hundreds of KB at once, and a position would wait behind all of it: let this much arrive first
+            if (d.length > STEP && (at / PIECE) % 3 == 2) try { ping(20000); } catch (InterruptedException e) { throw new IOException("interrupted"); }
         }
         return id;
     }
@@ -71,7 +86,7 @@ public class Tunnel {
             byte[] b = new byte[8 + n];
             b[0] = (byte) (id >> 24); b[1] = (byte) (id >> 16); b[2] = (byte) (id >> 8); b[3] = (byte) id; b[4] = (byte) (f >> 8); b[5] = (byte) f; b[6] = (byte) (n >> 8); b[7] = (byte) n;
             System.arraycopy(d, at, b, 8, n);
-            turn.lock(); try { if (!alive) throw new IOException("Bluetooth closed"); out.write(b); out.flush(); } catch (IOException e) { close(); throw e; } finally { turn.unlock(); }
+            turn.lock(); try { if (!alive) throw new IOException("Bluetooth closed"); out.write(b); out.flush(); } catch (IOException e) { end("couldn't send (" + e.getMessage() + ")"); throw e; } finally { turn.unlock(); }
     }
     /** joins a connection on this phone to the HUD's web server, until either side ends it */
     public void pipe(final InputStream from, final OutputStream to, final Closeable end) throws IOException {
@@ -91,7 +106,7 @@ public class Tunnel {
     public String call(String method, String path, String body, int timeout) throws IOException {
         Wait w = new Wait(); int id = send(method, path, body, w); Msg m;
         try { m = w.got.poll(timeout, TimeUnit.MILLISECONDS); } catch (InterruptedException e) { throw new IOException("interrupted"); } finally { forget(id); }
-        if (m == null) { close(); throw new IOException("no answer over Bluetooth"); }
+        if (m == null) throw new IOException("no answer in time");              // slow, not gone: the watcher decides that
         if (m.data == null) throw new IOException("Bluetooth closed");
         if (m.status != 200) throw new IOException("the HUD answered " + m.status);
         InputStream z = new GZIPInputStream(new ByteArrayInputStream(m.data)); ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[8192];
@@ -104,8 +119,8 @@ public class Tunnel {
         Wait w = new Wait(); int id = send("GET", "/api/rally/calls?ulaw=1", null, w);
         try {
             while (true) {
-                Msg m = w.got.poll(14, TimeUnit.SECONDS);
-                if (m == null) { close(); throw new IOException("Bluetooth went quiet"); }
+                Msg m = w.got.poll(40, TimeUnit.SECONDS);
+                if (m == null) { end("the co-driver went quiet"); throw new IOException("Bluetooth went quiet"); }
                 if (m.data == null) throw new IOException("Bluetooth closed");
                 if (m.status != 1) throw new IOException("the HUD answered " + m.status);
                 DataInputStream d = new DataInputStream(new ByteArrayInputStream(m.data)); boolean urgent = d.readInt() == 1; int rate = d.readInt(), n = d.readInt();

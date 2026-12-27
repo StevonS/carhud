@@ -1,7 +1,6 @@
 package ca.rallyhud.remote;
 
 import android.media.MediaDescription;
-import android.media.MediaMetadata;
 import android.media.browse.MediaBrowser.MediaItem;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
@@ -15,7 +14,8 @@ import java.util.List;
 
 /**
  * What Android Auto shows. Android Auto thinks this is a music app: the "songs" are the HUD's pages, and choosing
- * one switches the HUD. It makes no sound and never asks for the speakers, so your music isn't told to stop.
+ * one switches the HUD. It never says that it's playing, so the player card, the wheel's buttons and the speakers stay
+ * with your real music app.
  */
 public class CarService extends MediaBrowserService {
     private static final int GRID = 2;
@@ -27,7 +27,7 @@ public class CarService extends MediaBrowserService {
         super.onCreate();
         hud = Hud.get(this);
         session = new MediaSession(this, "RallyHUD");
-        session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+        LinkService.wake(this, 10);
         session.setCallback(new MediaSession.Callback() {
             @Override public void onPlayFromMediaId(String id, Bundle extras) { choose(id); }
             @Override public void onPlayFromSearch(String query, Bundle extras) {
@@ -35,22 +35,17 @@ public class CarService extends MediaBrowserService {
                 for (int i = 0; i < HudClient.PAGES.length; i++) if (q.contains(HudClient.NAMES[i].toLowerCase().replace("-", ""))) { choose(HudClient.PAGES[i]); return; }
                 refresh();
             }
-            @Override public void onSkipToNext() { turn(1); }
-            @Override public void onSkipToPrevious() { turn(-1); }
-            @Override public void onPlay() { refresh(); }
-            @Override public void onPause() { state(PlaybackState.STATE_PAUSED, null); }
-            @Override public void onStop() { state(PlaybackState.STATE_STOPPED, null); }
-            @Override public void onCustomAction(String action, Bundle extras) { choose(action); }
+            @Override public void onPlay() { idle(); }                      // Android Auto may try to carry on with the app it showed last: there's nothing to play
         });
         setSessionToken(session.getSessionToken());
-        state(PlaybackState.STATE_NONE, null);
-        session.setActive(true);
+        idle();                                                             // and never setActive(true): that's what puts an app on the player card
         refresh();
     }
-    @Override public void onDestroy() { session.release(); super.onDestroy(); }
+    @Override public void onDestroy() { ui.removeCallbacks(idle); session.release(); super.onDestroy(); }
 
     /* ---------- the lists on the car's screen ---------- */
     @Override public BrowserRoot onGetRoot(String who, int uid, Bundle hints) {
+        if (hints != null && hints.getBoolean("android.service.media.extra.RECENT")) return null;      // "carry on where you left off?" isn't for us
         Bundle b = new Bundle();
         b.putBoolean("android.media.browse.CONTENT_STYLE_SUPPORTED", true);
         b.putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", GRID);
@@ -87,28 +82,22 @@ public class CarService extends MediaBrowserService {
             else if (HEAR.equals(id)) c.hearVoice(o);
             else if (TIMER.equals(id)) c.resetTimer(o);
             else c.setPage(o, id);
-        } }, after(TIMER.equals(id) ? "Timer reset" : VOICE.equals(id) ? "voice" : "On the HUD"));
+        } }, after());
     }
-    private void turn(final int by) { hud.run(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.turn(o, by); } }, after("On the HUD")); }
-    private void refresh() { hud.run(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.refresh(o); } }, after("On the HUD")); }
+    private void refresh() { hud.run(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.refresh(o); } }, after()); }
 
-    private Hud.Done after(final String said) {
+    private final android.os.Handler ui = new android.os.Handler();
+    private final Runnable idle = new Runnable() { @Override public void run() { idle(); } };
+    private Hud.Done after() {
         return new Hud.Done() { @Override public void done(boolean ok) {
-            HudClient c = hud.client;
-            if (!ok) { state(PlaybackState.STATE_ERROR, "Can't reach the HUD. Is the Pi on, and paired with this phone?"); return; }
-            String line = said.equals("voice") ? (c.voice ? "Voice on" : "Voice off") : said;
-            session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_MEDIA_ID, c.page)
-                .putString(MediaMetadata.METADATA_KEY_TITLE, HudClient.nameOf(c.page)).putString(MediaMetadata.METADATA_KEY_ARTIST, line)
-                .putString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI, uri(icon(c.page.isEmpty() ? "codriver" : c.page)).toString()).build());
-            state(PlaybackState.STATE_PLAYING, null);
-            notifyChildrenChanged(TAB_PAGES); notifyChildrenChanged(TAB_MORE);
+            ui.removeCallbacks(idle);
+            if (ok) { idle(); notifyChildrenChanged(TAB_PAGES); notifyChildrenChanged(TAB_MORE); }
+            else { state(PlaybackState.STATE_ERROR, "Can't reach the HUD. Is the Pi on, and paired with this phone?"); ui.postDelayed(idle, 5000); }
         } };
     }
+    private void idle() { state(PlaybackState.STATE_STOPPED, null); }
     private void state(int st, String error) {
-        PlaybackState.Builder b = new PlaybackState.Builder()
-            .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_PLAY_FROM_SEARCH | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
-            .addCustomAction(VOICE, hud.client.voice ? "Voice off" : "Voice on", R.drawable.voice)
-            .addCustomAction(TIMER, "Reset timer", R.drawable.timer)
+        PlaybackState.Builder b = new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_PLAY_FROM_SEARCH)
             .setState(st, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 0f, SystemClock.elapsedRealtime());
         if (error != null) b.setErrorMessage(error);
         session.setPlaybackState(b.build());

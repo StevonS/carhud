@@ -17,7 +17,8 @@ public class MainActivity extends Activity {
     private Button speak, maps, where, bt;
     private boolean wasUp;
     private Hud hud0() { return Hud.get(this); }
-    private TextView whereNote, version, heard;
+    private TextView whereNote, version, heard, links; private Button battery;
+    private boolean unlimited() { return ((android.os.PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName()); }
     private boolean mapsAllowed() { String l = android.provider.Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners"); return l != null && l.contains(getPackageName() + "/"); }
     private String mapsReport() {
         if (!mapsAllowed()) return "Not allowed yet.";
@@ -48,6 +49,14 @@ public class MainActivity extends Activity {
             else startActivity(new Intent("android.settings.BLUETOOTH_SETTINGS"));
         } });
         text(col, "Pair the phone with CarHUD once and the app connects by itself, with no Wi-Fi to join. That leaves the Wi-Fi for wireless Android Auto.\n\nIn CarHUD's Bluetooth settings on the phone, turn off Media audio and Phone calls, so they stay with the car.", 16, 0xFFC5CDD4);
+        battery = button(col, "", new View.OnClickListener() { @Override public void onClick(View v) {
+            try { startActivity(new Intent("android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", android.net.Uri.parse("package:" + getPackageName()))); } catch (android.content.ActivityNotFoundException e) { startActivity(new Intent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS")); }
+        } });
+        links = text(col, "", 14, 0xFFC5CDD4);
+        button(col, "Copy the connection history", new View.OnClickListener() { @Override public void onClick(View v) {
+            ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("RallyHUD", "App " + mine() + ", HUD " + hud0().client.hudVersion + ", " + android.os.Build.MODEL + ", Android " + android.os.Build.VERSION.RELEASE + ", " + (unlimited() ? "battery unrestricted" : "battery restricted") + "\n" + hud0().bluetooth.history()));
+            ((Button) v).setText("Copied");
+        } });
         text(col, "Location", 20, Color.WHITE);
         where = button(col, "", new View.OnClickListener() { @Override public void onClick(View v) { if (LocationService.wanted(MainActivity.this)) { LocationService.stop(MainActivity.this); labels(); } else share(); } });
         whereNote = text(col, "", 16, 0xFFC5CDD4);
@@ -76,7 +85,7 @@ public class MainActivity extends Activity {
         LocationService.start(this); labels();
     }
     @Override public void onRequestPermissionsResult(int code, String[] names, int[] answers) {
-        if (code == 2) { hud0().bluetooth.hurry(); labels(); return; }
+        if (code == 2) { LinkService.wake(this, 30); hud0().bluetooth.hurry(); labels(); return; }
         if (allowed()) share();
         else LocationService.status = "RallyHUD needs precise location. Allow it in the phone's Settings: Apps, RallyHUD, Permissions, Location.";
         labels();
@@ -90,10 +99,11 @@ public class MainActivity extends Activity {
         if (LocationService.status.length() > 0) whereNote.setText(LocationService.status);
         else whereNote.setText("Works with the screen off. Turn it on once: it waits quietly and only uses GPS while the phone can reach the HUD.");
         speak.setText(Hud.get(this).voice.on() ? "● Calls play through this app" : "Calls don't play through this app");
+        battery.setText(unlimited() ? "● Allowed to run with the screen off" : "Let it run with the screen off"); links.setText(hud0().bluetooth.history());
         heard.setText(mapsReport());
         maps.setText(mapsAllowed() ? "● Google Maps directions are allowed" : "Allow Google Maps directions");
     }
-    @Override protected void onResume() { super.onResume(); if (LocationService.wanted(this) && allowed()) LocationService.start(this); hud0().bluetooth.hurry();
+    @Override protected void onResume() { super.onResume(); if (LocationService.wanted(this) && allowed()) LocationService.start(this); LinkService.wake(this, 30); hud0().bluetooth.hurry();
         // after an update Android sometimes forgets to start the listener again: ask
         if (mapsAllowed() && !MapsListener.listening) try { android.service.notification.NotificationListenerService.class.getMethod("requestRebind", android.content.ComponentName.class).invoke(null, new android.content.ComponentName(this, MapsListener.class)); } catch (Exception e) { /* the note says what to do */ }
         tick.run(); look(); }

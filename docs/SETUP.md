@@ -312,6 +312,10 @@ Pick a bolt that goes into bare body metal near the fuse box or behind the dash.
 
 After that nothing needs doing: getting in the car connects both. Planning a route, saved routes and the voice settings are in the app too, under **Routes and settings**: that is the phone page, over Bluetooth. It uses the phone's own internet to search for places.
 
+In the app, tap **Let it run with the screen off** and allow it. Some phones have their own list too (Samsung: Settings → Battery → Background usage limits → Never sleeping apps → add RallyHUD).
+
+**If the connection still drops:** the app shows the last connections and why each one ended (**Copy the connection history**). On the Pi, `carhud bluetooth` shows its side, plus radio errors and low power. A weak USB supply is a common cause: a Pi 3 wants 5 V and 2.5 A.
+
 **With a cable.** Plug the phone into the car's USB port with a cable that carries data, turn off Wireless Android Auto, and join the CarHUD Wi-Fi if you don't use Bluetooth.
 
 The app plays the co-driver as directions, and the music goes down while it speaks. Without the app (or on an iPhone), use **Share location** and **Play calls on this phone** on the phone page and keep it open.

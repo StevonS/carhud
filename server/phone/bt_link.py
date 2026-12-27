@@ -9,7 +9,7 @@ follows. Splitting lets a position slip in between the pieces of a map download.
 unzipped are "METHOD /path\\nbody". To the phone the low flag bits are the HTTP status and the pieces unzip to the
 answer; status 1 is one co-driver call (as it is, not zipped) on a line that stays open.
 
-Flags 0x4000 / 0x2000 / 0x1000 open, fill and close a plain connection to the HUD's web server, for the phone page
+Flag 0x0800 is a sign of life, sent straight back. Flags 0x4000 / 0x2000 / 0x1000 open, fill and close a plain connection to the HUD's web server, for the phone page
 inside the app. These come from 127.0.0.2, so the server treats them like any phone on the Wi-Fi, not like the Pi itself.
 
     python3 bt_link.py --tcp 9000 --port 8078      the same over TCP, for tests
@@ -23,11 +23,13 @@ import socket
 import struct
 import sys
 import threading
+import time
 import zlib
 
 UUID = '7a1d5c0e-52a1-4c55-9b0e-6d1f5e0ca411'
 CHANNEL = 22
-MORE, OPEN, DATA, CLOSE = 0x8000, 0x4000, 0x2000, 0x1000
+MORE, OPEN, DATA, CLOSE, PING = 0x8000, 0x4000, 0x2000, 0x1000, 0x0800
+QUIET = 30      # seconds without a sign of life from an app that sends them
 PIECE = 8192
 LIMIT = 20_000_000
 ALLOWED = re.compile(r'^(GET|POST) /api/(rally(/page|/timer/reset|/say|/calls)?(\?ulaw=1)?|setting|phone/(gps|roads|gmaps))$')
@@ -53,16 +55,29 @@ class Link:
         self.fd, self.port, self.closed = fd, port, closed
         os.set_blocking(fd, True)
         self.lock = threading.Lock()
+        self.ending = threading.Lock()
         self.dead = False
+        self.why = ''
+        self.since = self.heard = time.monotonic()
+        self.pinged = False
         self.streams = []
         self.pipes = {}
         threading.Thread(target=self.read, daemon=True).start()
+        threading.Thread(target=self.watch, daemon=True).start()
 
-    def close(self):
-        with self.lock:
+    def watch(self):
+        while not self.dead:
+            time.sleep(2)
+            if self.pinged and time.monotonic() - self.heard > QUIET:
+                self.close('no sign of life for %d s' % QUIET)
+
+    def close(self, why=''):
+        # not under the lock: a send stuck on a dead line holds that, and only the shutdown below frees it
+        with self.ending:
             if self.dead:
                 return
             self.dead = True
+            self.why = why
         for c in list(self.streams):
             try:
                 c.sock and c.sock.shutdown(2)
@@ -76,7 +91,8 @@ class Link:
                 s.shutdown(2)
             except OSError:
                 pass
-            s.close()
+            with self.lock:         # nobody is writing any more: now the number can be given back
+                s.close()
         except OSError:
             pass
         if self.closed:
@@ -89,6 +105,7 @@ class Link:
             if not x:
                 raise EOFError
             b += x
+            self.heard = time.monotonic()
         return b
 
     def send(self, rid, status, data):
@@ -111,6 +128,11 @@ class Link:
         try:
             while True:
                 rid, flags, n = struct.unpack('>IHH', self.exactly(8))
+                if flags & PING:
+                    self.pinged = True
+                    self.exactly(n)
+                    self.send(rid, PING, b'')
+                    continue
                 if flags & (OPEN | DATA | CLOSE):
                     self.pipe(rid, flags, self.exactly(n))
                     continue
@@ -121,9 +143,11 @@ class Link:
                 if not flags & MORE:
                     del parts[rid]
                     threading.Thread(target=self.answer, args=(rid, bytes(buf)), daemon=True).start()
-        except (OSError, EOFError, ValueError, struct.error):
-            pass
-        self.close()
+        except EOFError:
+            why = 'the phone ended it'
+        except (OSError, ValueError, struct.error) as e:
+            why = str(e)
+        self.close(why)
 
     # ---------- the phone page's connections ----------
     def pipe(self, rid, flags, data):

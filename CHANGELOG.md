@@ -1,5 +1,13 @@
 # Changelog
 
+## RallyHUD 1.8.0
+- Fixed: the Bluetooth connection cut out during map downloads. The download filled the phone's Bluetooth queue, a position behind it took over 5 seconds, and the app hung up on a working line. Downloads now go in small steps, and only 20 seconds without any sign of life ends a connection.
+- Fixed: after a drop the app often never came back. The phone fell asleep with the screen off, and the retries with it. The app (4.1) now stays awake during a drive, retries at least every 10 seconds, and gives up on an attempt that hangs.
+- A Google Maps turn stays on the HUD, dimmed, through a gap in the connection while the car's own speed counts it down (needs the OBD cable; up to 5 minutes).
+- The Pi leaves its radio to the phone: no calling other paired phones for 15 minutes after the app drops, no iPhone advertising while the app is on, and the automatic hotspot rests while the app is on Bluetooth (`PHONE_AP=on` keeps it on).
+- The app no longer takes the player card on Android Auto from Spotify. It never says that it's playing, so it has no player screen or previous/next buttons there any more: pick the page from the list.
+- `carhud bluetooth` and the app's connection history say when and why a connection dropped.
+
 ## RallyHUD 1.7.0
 - Google Maps' directions show along the bottom of every page, not only on Map. They also show while the HUD runs the demo.
 - Fixed: a route left running in RallyHUD hid Google Maps' directions. Whichever was started last now shows.

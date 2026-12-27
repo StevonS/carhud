@@ -108,6 +108,13 @@ ok('Google Maps or our own route: the one started last shows', () => {
     r.phone.nav.route = {}; r.routeAt = T - 9000; assert(g.call(r));                     // a leftover route
     r.routeAt = T - 1000; gm.update({ title: '250 m', text: 'Turn right onto King St' }, T); assert(!g.call(r));   // ours, started during Google's
 });
+ok('Google Maps: a turn survives a gap in the connection, until the car has driven there', () => {
+    const T = Date.now(), mk = () => { const g = new GoogleMaps(); g.update({ title: '900 m', text: 'Turn right onto King St' }, T); return g; };
+    let g = mk(); g.drive(100, true); assert(g.active(T + 120000)); assert(g.old(T + 120000)); assert.strictEqual(Math.round(g.turn().dist), 800);
+    g.drive(900, true); assert(!g.active(T + 121000));                                  // driven past it
+    g = mk(); g.drive(1, true); assert(!g.active(T + 301000));                           // too long ago
+    g = mk(); g.drive(1, false); assert(!g.old(T + 15000)); assert(g.active(T + 44000)); assert(!g.active(T + 46000));      // no car speed: can't know
+});
 ok('Atlas: refuses while moving, hands the adapter over and back', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-')); let log = [];
     const cfg = { ATLAS_DIR: dir, ATLAS_CMD: '', ATLAS_LOW_MEMORY: '1', on: (x) => x !== 'none' }, obd = { stop: () => log.push('stop'), start: () => log.push('start') };

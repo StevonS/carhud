@@ -32,13 +32,16 @@ public class MapsListener extends NotificationListenerService {
     private String key, last;
     /** for the app's screen: is Android letting us listen, what Maps last said, what the HUD made of it */
     static volatile boolean listening; static volatile String heard = "", read = ""; static volatile long at;
-    private final Runnable again = new Runnable() { @Override public void run() { if (last != null) { send(last); ui.postDelayed(this, 15000); } } };
+    private final Runnable again = new Runnable() { @Override public void run() { if (last != null) { LinkService.wake(MapsListener.this, 10); send(last); ui.postDelayed(this, 15000); } } };
 
+    private static volatile MapsListener me;
+    /** the line to the HUD is back: tell it where things stand, without waiting for the next turn */
+    static void lineUp() { final MapsListener m = me; if (m != null) m.ui.post(new Runnable() { @Override public void run() { m.ui.removeCallbacks(m.again); if (m.last != null) m.again.run(); else m.send(null); } }); }
     @Override public void onListenerConnected() {
-        Hud.get(this); listening = true;
+        Hud.get(this); listening = true; me = this;
         try { for (StatusBarNotification s : getActiveNotifications()) onNotificationPosted(s); } catch (RuntimeException e) { /* none */ }
     }
-    public void onListenerDisconnected() { listening = false; stop(); }
+    public void onListenerDisconnected() { listening = false; me = null; stop(); }
     @Override public void onNotificationPosted(final StatusBarNotification s) {
         if (!MAPS.equals(s.getPackageName())) return;
         final Notification n = s.getNotification();

@@ -82,7 +82,7 @@
     /** the next turn along the bottom of every other page: quiet when it's far off, bright when it's close */
     ribbon(s) {
       const g = this.g, T = s.turn; if (!T || s.offRoute || s.arrived) return;
-      const has = typeof T.dist === 'number', near = has && T.dist < Math.max(250, s.speed / 3.6 * 15), night = this.page === 'night';
+      const has = typeof T.dist === 'number', near = has && !T.old && T.dist < Math.max(250, s.speed / 3.6 * 15), night = this.page === 'night';
       const c = night ? '#ffb52e' : near ? Y : D, x = 290, y = 420;
       if (T.step) root.NavIcon.draw(g, x, y, 50, T.step, c);
       else if (T.icon && this.icon && this.icon.id === T.icon) { g.globalAlpha = near || night ? 1 : 0.6; g.drawImage(this.icon.img, x, y, 50, 50); g.globalAlpha = 1; }
@@ -113,10 +113,10 @@
       const g = this.g, T = s.turn;
       if (T) {
         g.fillStyle = '#000'; g.fillRect(285, 34, 500, 82);
-        if (T.step) root.NavIcon.draw(g, 290, 42, 68, T.step, Y);
+        if (T.step) root.NavIcon.draw(g, 290, 42, 68, T.step, T.old ? D : Y);
         else if (T.icon && this.icon && this.icon.id === T.icon) g.drawImage(this.icon.img, 290, 42, 68, 68);      // Google's own arrow
         const has = typeof T.dist === 'number';
-        if (has) this.text(km(T.dist), 372, 96, 62, W);
+        if (has) this.text(km(T.dist), 372, 96, 62, T.old ? D : W);
         this.fit(T.name || '', 785, 94, 40, has ? 250 : 405, D, 'right');
       }
       if (typeof s.left === 'number') this.text(km(s.left), 785, 384, 40, W, 'right');

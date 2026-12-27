@@ -52,7 +52,7 @@ class Phone extends EventEmitter {
         c.on('exit', (code) => {
             if (c !== this.child) return;
             this.child = null;
-            this.bt.available = false; this.changed();
+            this.bt.available = false; if (this.bt.app) { this.bt.app = false; this.appSince = Date.now(); } this.changed();
             const why = /ModuleNotFoundError: No module named '(\w+)'/.exec(errText);
             if (why) this.log('error', 'bluetooth: python module "' + why[1] + '" missing (sudo apt install python3-dbus python3-gi), retrying in a minute');
             else this.log('warn', 'bluetooth helper stopped (code ' + code + ')' + (errText ? ': ' + errText.trim().split('\n').slice(-1)[0] : ''));
@@ -78,6 +78,7 @@ class Phone extends EventEmitter {
             case 'state':
                 this.backoff = 2000;
                 Object.assign(this.bt, { available: true, adapter: m.adapter, devices: m.devices, media: m.media, volume: m.volume });
+                if (!!m.app !== !!this.bt.app) { this.bt.app = !!m.app; this.appSince = Date.now(); }
                 this.changed();
                 break;
             case 'pair-request':

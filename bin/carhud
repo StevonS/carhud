@@ -32,6 +32,7 @@ const HELP = `carhud: control the car HUD
   carhud obd                    adapter, protocol and every PID reading
   carhud phone                  Bluetooth phone, music, notifications, GPS and route
   carhud phone --check          find out why Bluetooth / pairing isn't working
+  carhud bluetooth              why the phone's Bluetooth connection dropped: history, radio and power problems
   carhud pair                   let a new phone pair for 3 minutes (confirm the code on the desk)
   carhud play|pause|next|prev   the phone's music
   carhud wifi                   Wi-Fi status and the hotspot's settings
@@ -187,6 +188,18 @@ async function main() {
                 fresh.forEach((e) => console.log(new Date(e.time).toTimeString().slice(0, 8) + ' ' + pad(e.level, 5) + ' ' + e.text));
                 if (fresh.length) last = fresh[fresh.length - 1].time;
             }
+        }
+        case 'bluetooth': case 'bt': {
+            const p = await get('/api/phone'), v = await get('/api/rally'), run = (c, a) => String(spawnSync(c, a, { encoding: 'utf8', timeout: 8000 }).stdout || '');
+            console.log('RallyHUD ' + v.hudVersion + '\nAndroid app: ' + (p.bt && p.bt.app ? 'connected over Bluetooth' : 'not on Bluetooth'));
+            const t = parseInt((run('vcgencmd', ['get_throttled']).split('=')[1] || ''), 16);
+            console.log('Power:       ' + (isNaN(t) ? 'unknown' : t & 1 ? 'TOO LOW RIGHT NOW: the supply or cable is too weak' : t & 0x10000 ? 'was TOO LOW since the Pi started: the supply or cable is too weak' : 'fine since the Pi started'));
+            console.log('Hotspot:     ' + (fs.existsSync('/run/carhud/hotspot') ? 'on (shares the radio)' : fs.existsSync('/run/carhud/rest') ? 'resting while the phone is on Bluetooth' : 'off'));
+            const k = run('journalctl', ['-k', '-b', '--no-pager', '-o', 'short']).split('\n').filter((l) => /bluetooth|hci0/i.test(l) && /fail|timeout|error|stalled|reset/i.test(l));
+            console.log('Radio:       ' + (k.length ? k.length + ' errors since the Pi started, the last ones:\n  ' + k.slice(-5).join('\n  ') : 'no errors seen'));
+            const l = (await get('/api/logs')).filter((e) => /^bluetooth|^google maps|^location/.test(e.text)).slice(-25);
+            console.log('History:\n' + (l.map((e) => '  ' + new Date(e.time).toTimeString().slice(0, 8) + '  ' + e.text).join('\n') || '  nothing yet'));
+            return;
         }
         case 'phone': {
             if (args[0] === '--check') return btCheck();

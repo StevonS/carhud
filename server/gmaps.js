@@ -9,7 +9,7 @@ const UNIT = { km: 1000, m: 1, mi: 1609.34, ft: 0.3048 };
 const DIST = /(\d+(?:[.,]\d+)?)\s?(km|mi|ft|m)\b/i;
 const CLOCK = /\b(\d{1,2}[:.]\d{2}(?:\s?[ap]\.?m\b\.?)?)/i;
 const TRIP = /\b\d+\s?(min|mins|h|hr|hrs|hours?)\b|\bETA\b|\barriv(al|e at|ing at)\b.*\d/i;
-const LIFE = 45000;
+const LIFE = 45000, HOLD = 300000, OLD = 20000;
 
 const metres = (m) => Math.round(parseFloat(m[1].replace(',', '.')) * UNIT[m[2].toLowerCase()]);
 const clean = (s) => String(s === undefined || s === null ? '' : s).replace(/[\u00a0\u202f\u2009]/g, ' ').replace(/[\u200e\u200f\u2066-\u2069]/g, '').replace(/ +/g, ' ').trim();
@@ -74,9 +74,17 @@ class GoogleMaps {
         this.now = Object.assign(p, { key, seen: t, driven: 0, icon: this.icon ? this.icon.id : null });
         return !old;
     }
-    active(t) { if (this.now && (t || Date.now()) - this.now.seen > LIFE) this.end(); return !!this.now; }
+    /** The phone went quiet: the turn stays valid until we've driven up to it, if the car itself says how far we drove (`sure`) */
+    active(t) {
+        const n = this.now; if (!n) return false;
+        const age = (t || Date.now()) - n.seen;
+        if (age > (n.sure && n.dist !== null && n.dist - n.driven > 0 ? HOLD : LIFE)) this.end();
+        return !!this.now;
+    }
+    /** nothing new for a while: the HUD shows it dimmed */
+    old(t) { return !!this.now && (t || Date.now()) - this.now.seen > OLD; }
     /** the phone's distance only changes in steps: count down with the car's speed in between */
-    drive(m) { if (this.now) this.now.driven += m; }
+    drive(m, sure) { if (this.now) { this.now.driven += m; this.now.sure = !!sure; } }
 
     /** what the HUD draws */
     turn() {

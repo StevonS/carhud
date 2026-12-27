@@ -94,7 +94,7 @@ public class HudClient {
     /** the address that worked last time first, then the others */
     private String call(Opener o, String method, String path, String body) throws IOException {
         Tunnel t = line();
-        return t != null ? t.call(method, path, body, body != null && body.length() > 100000 ? 60000 : 5000) : wifi(o, method, path, body);
+        return t != null ? t.call(method, path, body, body != null && body.length() > 100000 ? 90000 : 8000) : wifi(o, method, path, body);
     }
     private synchronized String wifi(Opener o, String method, String path, String body) throws IOException {
         IOException last = null;

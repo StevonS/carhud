@@ -235,7 +235,7 @@ function applySource() {
     else {
         // the car: what it gives; standing still with the engine off until it answers
         const v = Object.assign({ rpm: 0, speed: 0, gear: 0 }, obd.state === 'live' ? obdHud : {});
-        rally.setSignals('manual', v);
+        rally.setSignals('manual', v, obd.state === 'live');       // the car itself says how far we drive, phone or no phone
     }
 }
 function setSource(src, fromAuto) {
@@ -370,6 +370,13 @@ function systemInfo(cb) {
     });
 }
 
+/* The Pi 3's Wi-Fi and Bluetooth share one radio. While the Android app is on Bluetooth, the hotspot that came on by itself only gets in its way */
+setInterval(() => {
+    if (cfg.PHONE_AP !== 'auto' || !phone.appSince) return;
+    const there = (f) => fs.existsSync('/run/carhud/' + f), age = Date.now() - phone.appSince;
+    if (phone.bt.app && age > 120000 && there('hotspot') && there('auto')) runDetached('sudo', ['-n', '/usr/local/bin/carhud-wifi', 'rest']);
+    else if (!phone.bt.app && age > 600000 && there('rest')) runDetached('sudo', ['-n', '/usr/local/bin/carhud-wifi', 'wake']);
+}, 30000);
 function runDetached(cmd, args, env) {
     const p = spawn(cmd, args, { detached: true, stdio: 'ignore', env: Object.assign({}, process.env, env || {}) });
     p.on('error', (e) => log('error', cmd + ': ' + e.message));

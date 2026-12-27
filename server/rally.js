@@ -64,7 +64,7 @@ class Rally extends EventEmitter {
     }
     async stop() { clearInterval(this.timer); this.timer = null; this.state = 'stopped'; this.emit('state', this.state); }
     async restart(why) { this.emit('log', 'info', 'rally HUD: ' + why); await this.stop(); this.caller.reset(); this.sent = null; this.start(); }
-    setSignals(mode, values) { if (mode !== this.mode) { this.mode = mode; this.caller.reset(); this.sent = null; this._pick(); } this.manual = values || {}; }
+    setSignals(mode, values, sure) { this.sure = !!sure; if (mode !== this.mode) { this.mode = mode; this.caller.reset(); this.sent = null; this._pick(); } this.manual = values || {}; }
 
     _valid(k, v) { const s = this.schema.find((x) => x.key === k); if (!s || v === undefined) return false; return s.type === 'bool' ? typeof v === 'boolean' : s.type === 'choice' ? s.options.some((o) => o[0] === v) : typeof v === 'number' && v >= s.steps[0] && v <= s.steps[s.steps.length - 1]; }
     setSetting(k, v) {
@@ -138,7 +138,7 @@ class Rally extends EventEmitter {
         }
         v.speed = v.speed || 0;
         this.values = v;
-        this.gmaps.drive(v.speed / 3.6 * dt);
+        this.gmaps.drive(v.speed / 3.6 * dt, this.sure);
         const T = this.trip;
         if (v.speed > 4) T.started = true;
         if (T.started) { T.seconds += dt; T.driven += v.speed / 3.6 * dt; if (Math.floor(T.driven / 1000) > T.splits.length) T.splits.push(Math.round(T.seconds * 10) / 10); }
@@ -181,7 +181,7 @@ class Rally extends EventEmitter {
             const p = !this.google() && this.phone.nav.route && this.phone.nav.progress;
             f.routed = !!p;
             if (!p && this.gmaps.active()) {
-                f.google = true; f.left = this.gmaps.left(); f.etaText = this.gmaps.now.eta; f.turn = this.gmaps.turn();
+                f.google = true; f.left = this.gmaps.left(); f.etaText = this.gmaps.now.eta; f.turn = this.gmaps.turn(); if (f.turn && this.gmaps.old()) f.turn.old = true;
                 if (f.turn && f.turn.dist !== null) f.turn.dist = Math.round(f.turn.dist);
             }
             if (p) {

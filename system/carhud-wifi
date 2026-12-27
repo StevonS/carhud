@@ -6,6 +6,8 @@
 #   carhud-wifi home                       back to the Wi-Fi network the Pi was on before
 #   carhud-wifi status                     what the Wi-Fi is doing, the hotspot's real settings and password
 #   carhud-wifi log                        what happened, including each phone's attempt to join
+#   carhud-wifi rest | wake                the hotspot that came on by itself: off while the phone is on Bluetooth
+#                                          (one radio does both), and on again (the HUD runs these)
 #   carhud-wifi auto                       at boot: the hotspot if PHONE_AP=on, or =auto and no known Wi-Fi
 #
 # The hotspot runs on hostapd (PHONE_AP_BACKEND=hostapd, the default). NetworkManager's own hotspot
@@ -109,7 +111,7 @@ hostapd_start() {   # MODE (open or empty) -> 0 when the hotspot is up
         systemctl is-active --quiet carhud-hostapd || break
     done
     if systemctl is-active --quiet carhud-hostapd && iw dev "$IF" info 2>/dev/null | grep -q 'type AP'; then
-        echo "$ssid" > "$RUN/hotspot"
+        echo "$ssid" > "$RUN/hotspot"; rm -f "$RUN/rest"
         systemctl is-active --quiet carhud-dhcp || log "PROBLEM: dnsmasq didn't start: phones join but get no address ($(journalctl -u carhud-dhcp -n 3 -o cat --no-pager | tr '\n' ' '))"
         return 0
     fi
@@ -118,6 +120,7 @@ hostapd_start() {   # MODE (open or empty) -> 0 when the hotspot is up
 hostapd_stop() {
     systemctl stop carhud-hostapd carhud-dhcp >/dev/null 2>&1
     rm -f "$RUN/hotspot"
+    rm -f "$RUN/rest"
     ip addr flush dev "$IF" 2>/dev/null
     nmcli device set "$IF" managed yes >/dev/null 2>&1
     sleep 2
@@ -185,6 +188,7 @@ case "${1:-status}" in
         ;;
     hotspot)
         MIN=${2:-0}; MODE=${3:-}
+        if [ "${CARHUD_AUTO:-}" = 1 ]; then touch "$RUN/auto"; else rm -f "$RUN/auto"; fi      # one you start yourself is left alone
         [ "$MIN" = open ] && { MIN=0; MODE=open; }
         case "$MIN" in ''|*[!0-9]*) echo "minutes must be a number"; exit 1;; esac
         now=$(active || true)
@@ -247,6 +251,19 @@ case "${1:-status}" in
             go_home
         fi
         ;;
+    rest)
+        ap_on && [ -f "$RUN/auto" ] || exit 0
+        [ -z "$(iw dev "$IF" station dump 2>/dev/null)" ] || exit 0          # somebody is using it
+        systemctl stop carhud-hostapd carhud-dhcp >/dev/null 2>&1
+        rm -f "$RUN/hotspot"; touch "$RUN/rest"
+        ip link set "$IF" down            # still not NetworkManager's, so nothing searches for networks either
+        log "hotspot off while the phone is connected over Bluetooth (PHONE_AP=on keeps it on)"
+        ;;
+    wake)
+        [ -f "$RUN/rest" ] || exit 0
+        log "the phone has been gone from Bluetooth for 10 minutes: hotspot back on"
+        CARHUD_AUTO=1 exec "$SELF" hotspot 0
+        ;;
     auto)
         # at boot (carhud-wifi-auto.service): PHONE_AP=on starts the hotspot; auto starts it when no known
         # Wi-Fi network has connected within a minute; off does nothing
@@ -257,7 +274,7 @@ case "${1:-status}" in
             auto)
                 for i in $(seq 1 60); do [ -n "$(active)" ] && { log "boot: on $(active), no hotspot needed"; exit 0; }; sleep 1; done
                 log "boot: no known Wi-Fi within a minute (PHONE_AP=auto), starting the hotspot"
-                exec "$SELF" hotspot 0;;
+                CARHUD_AUTO=1 exec "$SELF" hotspot 0;;
             *) exit 0;;
         esac
         ;;
