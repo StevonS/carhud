@@ -7,7 +7,7 @@ const path = require('path');
 const { Pacenotes: P } = require('../web/js/pacenotes.js');
 const { Caller } = require('../web/js/caller.js');
 const Stage = require('../web/js/stage.js');
-const { Roads } = require('../server/roads');
+const { Roads, fromOverpass } = require('../server/roads');
 const { Voice } = require('../server/voice');
 const { Saved } = require('../server/saved');
 const { Atlas } = require('../server/atlas');
@@ -88,6 +88,10 @@ ok('Google Maps: takes the turn it announced, by name or by side, and drives pas
     const e = ll(ex + 300 * Math.sin(h) + 200 * Math.cos(h), ey + 300 * Math.cos(h) - 200 * Math.sin(h)), r = new Roads(); r.setRoads(town); const q = r.toXY(e[0], e[1]), z = t.pts[t.pts.length - 1];
     assert(Math.hypot(q[0] - z[0], q[1] - z[1]) < 1, 'ends at the right-hand end of Cross Rd');
     assert(ways(null).junction && !ways(null).turned);
+});
+ok('reads the map server\'s answer, reversed one-ways included', () => {
+    const g = [{ lat: 1, lon: 2 }, { lat: 3, lon: 4 }], w = fromOverpass({ elements: [{ tags: { ref: '8', highway: 'motorway' }, geometry: g }, { tags: { name: 'A', oneway: '-1' }, geometry: g }, { tags: {} }] });
+    assert.deepStrictEqual(w, [{ name: '8', oneway: true, pts: [[2, 1], [4, 3]] }, { name: 'A', oneway: true, pts: [[4, 3], [2, 1]] }]);
 });
 ok('voices make sound', () => { voices.forEach((v) => { const s = new Voice().pcm(v.id, ['caution', 'three left']); let m = 0; for (let i = 0; i < s.data.length; i += 2) m = Math.max(m, Math.abs(s.data.readInt16LE(i))); assert(s.data.length > s.rate * 1.2 && m > 8000 && m <= 32767, v.id + ' ' + m); }); });
 ok('saved routes: save, list, reverse, delete, no escapes', () => {

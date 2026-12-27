@@ -16,7 +16,10 @@ import java.io.IOException;
 /** On the phone: is the HUD reachable, the same page buttons, and how to get it onto the car's screen. */
 public class MainActivity extends Activity {
     private TextView status;
-    private Button speak, maps;
+    private Button speak, maps, where;
+    private TextView whereNote;
+    private final android.os.Handler ui = new android.os.Handler();
+    private final Runnable tick = new Runnable() { @Override public void run() { labels(); ui.postDelayed(this, 1500); } };
     private final Button[] pages = new Button[HudClient.PAGES.length];
 
     @Override protected void onCreate(Bundle saved) {
@@ -29,9 +32,12 @@ public class MainActivity extends Activity {
             final String id = HudClient.PAGES[i];
             pages[i] = button(col, HudClient.NAMES[i], new View.OnClickListener() { @Override public void onClick(View v) { go(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.setPage(o, id); } }); } });
         }
-        button(col, "Open the phone page (location, voice, routes)", new View.OnClickListener() { @Override public void onClick(View v) {
+        button(col, "Open the phone page (routes and settings)", new View.OnClickListener() { @Override public void onClick(View v) {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://10.42.0.1:8443/phone/"))); } catch (ActivityNotFoundException e) { status.setText("No browser on this phone."); }
         } });
+        text(col, "Location", 20, Color.WHITE);
+        where = button(col, "", new View.OnClickListener() { @Override public void onClick(View v) { if (LocationService.wanted(MainActivity.this)) { LocationService.stop(MainActivity.this); labels(); } else share(); } });
+        whereNote = text(col, "", 16, 0xFFC5CDD4);
         text(col, "Co-driver's voice", 20, Color.WHITE);
         final Hud hud = Hud.get(this);
         speak = button(col, "", new View.OnClickListener() { @Override public void onClick(View v) { hud.voice.set(!hud.voice.on()); labels(); } });
@@ -44,12 +50,29 @@ public class MainActivity extends Activity {
         text(col, "1. Phone Settings: search for Android Auto and open it.\n2. At the bottom, tap Version, then keep tapping the version line until it offers developer settings. Accept.\n3. Tap the three dots at the top, then Developer settings, and turn on Unknown sources.\n4. In Customize launcher, make sure RallyHUD is ticked.\n5. Unplug the phone from the car and plug it back in. RallyHUD is among the car's apps.", 16, 0xFFC5CDD4);
         ScrollView s = new ScrollView(this); s.setBackgroundColor(0xFF14202B); s.addView(col); setContentView(s);
     }
+    private boolean allowed() { return checkSelfPermission("android.permission.ACCESS_FINE_LOCATION") == android.content.pm.PackageManager.PERMISSION_GRANTED; }
+    private void share() {
+        if (!allowed()) {
+            requestPermissions(new String[] { "android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION", "android.permission.POST_NOTIFICATIONS" }, 1); return;
+        }
+        LocationService.start(this); labels();
+    }
+    @Override public void onRequestPermissionsResult(int code, String[] names, int[] answers) {
+        if (allowed()) share();
+        else LocationService.status = "RallyHUD needs precise location. Allow it in the phone's Settings: Apps, RallyHUD, Permissions, Location.";
+        labels();
+    }
+    @Override protected void onPause() { ui.removeCallbacks(tick); super.onPause(); }
     private void labels() {
+        boolean w = LocationService.wanted(this);
+        where.setText(w ? "● Sharing location (tap to stop)" : "Share location");
+        if (LocationService.status.length() > 0) whereNote.setText(LocationService.status);
+        else whereNote.setText("Works with the screen off. Turn it on once: it waits quietly and only uses GPS while the phone can reach the HUD.");
         speak.setText(Hud.get(this).voice.on() ? "● Calls play through this app" : "Calls don't play through this app");
         String l = android.provider.Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
         maps.setText(l != null && l.contains(getPackageName() + "/") ? "● Google Maps directions are allowed" : "Allow Google Maps directions");
     }
-    @Override protected void onResume() { super.onResume(); labels(); go(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.refresh(o); } }); }
+    @Override protected void onResume() { super.onResume(); if (LocationService.wanted(this) && allowed()) LocationService.start(this); tick.run(); go(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.refresh(o); } }); }
 
     private void go(Hud.Job job) {
         final Hud hud = Hud.get(this);

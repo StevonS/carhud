@@ -37,6 +37,7 @@ final class Voice {
         if (ears != null && ears.isAlive()) return;
         ears = new Thread("ears") { @Override public void run() {
             while (on) {
+                if (!hud.onWifi()) { try { Thread.sleep(3000); } catch (InterruptedException e) { /* look at `on` again */ } continue; }
                 try {
                     hud.client.listen(hud, new HudClient.Ear() {
                         @Override public void open() { }

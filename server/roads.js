@@ -132,4 +132,15 @@ class Roads {
         return out;
     }
 }
-module.exports = { Roads };
+/** what to ask the map server for: the roads within 3.5 km */
+function query(lat, lon) {
+    return '[out:json][timeout:20];way(around:3500,' + lat.toFixed(5) + ',' + lon.toFixed(5) + ')[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"];out tags geom;';
+}
+/** the map server's answer -> what setRoads wants */
+function fromOverpass(j) {
+    return (j.elements || []).filter((w) => Array.isArray(w.geometry)).map((w) => {
+        const g = w.tags || {}, back = g.oneway === '-1', pts = w.geometry.filter(Boolean).map((p) => [p.lon, p.lat]);
+        return { name: g.name || g.ref || '', oneway: back || g.oneway === 'yes' || g.junction === 'roundabout' || g.highway === 'motorway', pts: back ? pts.reverse() : pts };
+    });
+}
+module.exports = { Roads, query, fromOverpass };

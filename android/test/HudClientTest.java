@@ -14,6 +14,11 @@ public class HudClientTest {
         c.resetTimer(o); c.hearVoice(o); check(true, "timer reset, voice sample");
         try { c.setPage(o, "nope"); check(false, "bad page"); } catch (java.io.IOException e) { check(true, "a bad page is refused"); }
         c.maps(o, "{\"title\":" + HudClient.quote("300 m \u00b7 Turn right onto \"King\" St") + "}"); check(true, "sends Google Maps' turn");
+        String ask = c.gps(o, "{\"app\":true,\"lat\":43.36,\"lon\":-80.31,\"accuracy\":5,\"speed\":14.0,\"heading\":null}"); check(ask.contains("around:3500,43.36000,-80.31000"), "sends the position, is asked for the roads there");
+        check(!c.gps(o, "{\"app\":true,\"lat\":43.3601,\"lon\":-80.31,\"accuracy\":5,\"speed\":14.0,\"heading\":0.0}").contains("url"), "asked only once");
+        c.roads(o, "{\"elements\":[{\"type\":\"way\",\"tags\":{\"name\":\"Main St\",\"highway\":\"tertiary\"},\"geometry\":[{\"lat\":43.355,\"lon\":-80.31},{\"lat\":43.37,\"lon\":-80.31}]}]}");
+        check(!c.gps(o, "{\"app\":true,\"lat\":43.3602,\"lon\":-80.31,\"accuracy\":5,\"speed\":14.0,\"heading\":0.0}").contains("url"), "roads delivered"); 
+        check(c.gps(o, "{\"app\":true,\"lat\":43.40,\"lon\":-80.31,\"accuracy\":5,\"speed\":14.0,\"heading\":0.0}").equals("{}"), "4 km on: waits half a minute between downloads");
         final HudClient e2 = c; final HudClient.Opener o2 = o; final int[] got = new int[3];
         Thread th = new Thread() { public void run() { try { e2.listen(o2, new HudClient.Ear() { public void open() { got[0] = 1; } public void hear(boolean u, int rate, byte[] pcm) { got[1] = rate; got[2] = pcm.length; } }); } catch (java.io.IOException e) { } } };
         th.setDaemon(true); th.start(); Thread.sleep(700); c.hearVoice(o); Thread.sleep(6000);

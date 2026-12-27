@@ -1,5 +1,8 @@
 # Changelog
 
+## RallyHUD 1.4.0
+- The Android app (2.1) shares the location and downloads the roads itself, with the screen off. It only uses GPS while it can reach the Pi. The phone page no longer has to stay open.
+
 ## RallyHUD 1.3.0
 - Google Maps: while it navigates, the next turn, distance and arrival time show on the Map page, and the pace notes follow its turns (Android app 2.0).
 - The co-driver is louder: 100% is about 5 dB up, and the volume goes to 150%.

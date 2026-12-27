@@ -306,8 +306,10 @@ Wireless Android Auto uses the phone's Wi-Fi for the car's screen, so the phone 
 1. Plug the phone into the car's front USB port. Android Auto then runs over the cable.
 2. If the phone still goes wireless, turn off **Wireless Android Auto** in the phone's Android Auto settings.
 3. Join the **CarHUD** Wi-Fi. If the phone warns that it has no internet, choose to stay connected.
-4. Open the phone app and tap **Share location**. Keep it on the phone's screen.
+4. In the RallyHUD app, tap **Share location** and allow precise location. Do this once: it keeps running with the screen off, waits quietly when you're away from the car and uses GPS only while it can reach the Pi. After restarting the phone, open the app once. Without the app (or on an iPhone), use **Share location** on the phone page and keep that page on the screen.
 5. To hear the co-driver through the car's speakers, install the RallyHUD app (below). It plays the calls as directions, and the music goes down while they're spoken. Without the app (or on an iPhone), tap **Play calls on this phone** on the phone page instead; that doesn't turn the music down.
+
+If the location stops after a while with the screen off, the phone is closing the app to save battery: Settings → Apps → RallyHUD → Battery → **Unrestricted**.
 
 If the voice is too quiet: **Co-driver → Volume** on the phone page goes to 150%. Android Auto also keeps a separate volume for directions: turn the car's volume knob while a call is being spoken.
 

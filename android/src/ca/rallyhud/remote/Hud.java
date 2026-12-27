@@ -35,6 +35,7 @@ final class Hud implements HudClient.Opener {
             @Override public void onLost(Network n) { if (n.equals(wifi)) wifi = null; }
         });
     }
+    boolean onWifi() { return wifi != null; }
     @Override public HttpURLConnection open(URL u) throws IOException {
         Network n = wifi;
         return (HttpURLConnection) (n != null ? n.openConnection(u) : u.openConnection());

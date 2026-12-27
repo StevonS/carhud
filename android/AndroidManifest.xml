@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ca.rallyhud.remote" android:versionCode="2" android:versionName="2.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ca.rallyhud.remote" android:versionCode="3" android:versionName="2.1">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <queries><package android:name="com.google.android.apps.maps" /></queries>
     <!-- plain http: it only ever talks to the Pi on the car's own Wi-Fi -->
     <application android:label="RallyHUD" android:icon="@mipmap/icon" android:usesCleartextTraffic="true" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar">
@@ -15,6 +21,8 @@
         <service android:name=".CarService" android:exported="true">
             <intent-filter><action android:name="android.media.browse.MediaBrowserService" /></intent-filter>
         </service>
+        <!-- initOrder stands in for foregroundServiceType="location" (8), which the packaged SDK is too old to know: build.sh swaps it -->
+        <service android:name=".LocationService" android:exported="false" android:initOrder="8" />
         <!-- reads Google Maps' next turn, once you allow it in the phone's settings; every other notification is ignored -->
         <service android:name=".MapsListener" android:exported="true" android:label="RallyHUD: Google Maps directions" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>

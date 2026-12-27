@@ -17,6 +17,8 @@ const ws = require('./ws');
 const { Rally, PAGES } = require('./rally');
 const { Voice } = require('./voice');
 const { Atlas } = require('./atlas');
+const { query: roadQuery, fromOverpass } = require('./roads');
+const { haversine } = require('./phone/nav');
 const { Saved } = require('./saved');
 const { Elm327 } = require('./obd/elm327');
 const { Derive } = require('./obd/derive');
@@ -141,6 +143,7 @@ rally.on('settings', (s) => broadcast(Object.assign({ t: 'settings' }, s)));
 rally.on('frame', (m) => toDisplays(m));
 rally.on('road', (m) => toDisplays(m, true));
 /** the co-driver speaks: on the phone that offered to (its sound goes to the car through Android Auto), else on the Pi */
+let appGpsAt = 0, roadsAt = null, roadsAsked = 0;       // the Android app's location, and where the roads we have were downloaded
 const appVoices = new Set();           // open connections from the Android app
 function sendCall(say) {
     // [urgent, rate, bytes] as 32-bit numbers, then the sound; an empty one every few seconds keeps the line open
@@ -293,7 +296,7 @@ function json(res, code, obj) { res.writeHead(code, { 'content-type': 'applicati
 function body(req) {
     return new Promise((resolve) => {
         let s = '';
-        req.on('data', (d) => { s += d; if (s.length > 8e6) req.destroy(); });
+        req.on('data', (d) => { s += d; if (s.length > 2e7) req.destroy(); });
         req.on('end', () => { try { resolve(JSON.parse(s || '{}')); } catch (e) { resolve({}); } });
     });
 }
@@ -421,7 +424,7 @@ const routes = {
     'POST /api/rally/say': (req, res) => { speak(['three left', 'into two right', '200']); json(res, 200, {}); },
     'POST /api/rally/demo': async (req, res) => { const b = await body(req); if (b.hot !== undefined) rally.demo.hot = !!b.hot; if (b.heat !== undefined) rally.demo.heat = !!b.heat; json(res, 200, { hot: rally.demo.hot, heat: rally.demo.heat }); },
     /* roads around the car, downloaded by the phone, for notes without a route */
-    'POST /api/phone/roads': async (req, res) => { const b = await body(req); try { const n = rally.setRoads(b.roads); log('info', 'map: ' + n + ' roads around the car'); json(res, 200, { roads: n }); } catch (e) { json(res, 400, { error: e.message }); } },
+    'POST /api/phone/roads': async (req, res) => { const b = await body(req); try { const n = rally.setRoads(b.elements ? fromOverpass(b) : b.roads); roadsAt = phone.gps && [phone.gps.lon, phone.gps.lat]; log('info', 'map: ' + n + ' roads around the car'); json(res, 200, { roads: n }); } catch (e) { json(res, 400, { error: e.message }); } },
     /* saved routes */
     'GET /api/routes': (req, res) => json(res, 200, savedRoutes.list()),
     'POST /api/routes/save': async (req, res) => { const b = await body(req); try { json(res, 200, savedRoutes.save(b.name, b.route || phone.nav.route)); } catch (e) { json(res, 400, { error: e.message }); } },
@@ -453,7 +456,15 @@ const routes = {
     'POST /api/phone/forget': async (req, res) => { const b = await body(req); json(res, phone.send({ t: 'forget', address: b.address }) ? 200 : 503, {}); },
     'POST /api/phone/notification': async (req, res) => { const b = await body(req); json(res, phone.send({ t: 'notif-action', uid: b.uid, positive: !!b.positive }) ? 200 : 503, {}); },
     'POST /api/phone/notifications/clear': (req, res) => { phone.notifications = []; phone.changed(); json(res, 200, {}); },
-    'POST /api/phone/gps': async (req, res) => { const b = await body(req); json(res, phone.fix(b) ? 200 : 400, {}); },
+    'POST /api/phone/gps': async (req, res) => {
+        const b = await body(req), ok = phone.fix(b);
+        if (!ok || !b.app) return json(res, ok ? 200 : 400, {});
+        // the Android app: it goes before the phone page, and it's told when to download the roads around the car
+        if (Date.now() - appGpsAt > 5000) log('info', 'location: from the Android app'); appGpsAt = Date.now();
+        const far = !roadsAt || haversine(roadsAt, [phone.gps.lon, phone.gps.lat]) > 1500, ask = far && Date.now() - roadsAsked > 30000;
+        if (ask) roadsAsked = Date.now();
+        json(res, 200, ask ? { url: cfg.PHONE_ROADS_URL, data: roadQuery(phone.gps.lat, phone.gps.lon) } : {});
+    },
     'POST /api/phone/route': async (req, res) => {
         const b = await body(req);
         try { phone.setRoute(b.route); broadcast(routeMsg(), (c) => c.wantsData); json(res, 200, { ok: true }); } catch (e) { json(res, 400, { error: e.message }); }
@@ -648,7 +659,7 @@ const onWs = (c, req) => {
     c.on('message', (m) => {
         if (!m) return;
         if (m.t === 'ping') c.send({ t: 'pong', id: m.id, server: Date.now() });
-        else if (m.t === 'gps') phone.fix(m);
+        else if (m.t === 'gps') { if (Date.now() - appGpsAt > 5000) phone.fix(m); }
         else if (m.t === 'speaks') { c.speaks = !!m.on; voice.stop(); log('info', 'voice: ' + (m.on ? 'played by the phone' : 'back on the Pi')); }
     });
     dataClients.add(c);
