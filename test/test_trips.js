@@ -13,7 +13,7 @@ function rig(dir, o) { const c = { up: 100, date: 1.75e12, log: [] }; const T = 
     return c; }
 (async () => {
     await ok('a drive: starts with the engine, ends two minutes after it stops, adds up', async () => {
-        const d = mk(), c = rig(d); await c.T.ready; c.drive(5, 0); assert(c.T.now); c.drive(600, 60); c.drive(10, 0); c.drive(125, 0, { rpm: 0 }); assert(!c.T.now); await wait(80);
+        const d = mk(), c = rig(d); await c.T.ready; c.drive(5, 0); assert(c.T.now); c.drive(600, 60); c.drive(10, 0); c.drive(125, 0, { rpm: 0 }); assert(!c.T.now); for (let i = 0; i < 100 && !(c.T.list().trips.length && fs.readdirSync(d).every((f) => /\.json(l\.gz)?$/.test(f))); i++) await wait(50);
         const l = c.T.list(); assert.strictEqual(l.trips.length, 1); const s = l.trips[0]; assert(Math.abs(s.dist - 10000) < 30, s.dist); assert(Math.abs(s.duration - 615) < 4, s.duration); assert(Math.abs(s.moving - 600) < 4);
         assert(Math.abs(s.fuel - 6 * 740 / 3600) < 0.25, s.fuel); assert(s.fuelEst); assert.strictEqual(s.stops, 1); assert(Math.abs(s.climb - 450) < 15, s.climb); assert(s.preview.length > 20);
         assert.deepStrictEqual(fs.readdirSync(d).filter((f) => !/\.json(l\.gz)?$/.test(f)), []);

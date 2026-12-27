@@ -1,5 +1,8 @@
 # Changelog
 
+## RallyHUD 1.13.1
+- When nothing measures the speed (no OBD, and the phone's position has stopped), the HUD shows a dash instead of the last speed, and the distance stops counting.
+
 ## RallyHUD 1.13.0
 - **The map is always on**: the Map page shows where you are and the streets around you, with no route, also while parked. It remembers the last place and its streets, so it isn't empty after a start. The name of the street shows at the bottom while you drive.
 - Once the HUD has had a real position, it no longer shows the made-up demo drive when the phone is away.

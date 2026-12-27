@@ -184,7 +184,7 @@ rally.on('call', (say) => { if (trips && state.source !== 'demo') trips.called()
 voice.on('log', log);
 atlas.on('log', log);
 atlas.on('change', () => broadcast(Object.assign({ t: 'atlas' }, atlas.state())));
-setInterval(() => { if (state.auto && state.source === 'gps' && !phone.gpsFresh()) reconsider('phone GPS stopped'); }, 1000);
+setInterval(() => { if (state.source !== 'gps' || phone.gpsFresh()) return; reconsider('phone GPS stopped'); if (state.source === 'gps') applySource(); /* or the last speed would stay up */ }, 1000);
 /** the small navigation message every screen gets (the HUD draws the next turn from it) */
 function navMsg() {
     const n = phone.nav.route ? phone.nav.state() : null;
@@ -247,8 +247,8 @@ function applySource() {
     else if (state.source === 'manual') rally.setSignals('manual', state.manual);
     else if (state.source === 'gps') rally.setSignals('manual', phone.hudValues());
     else {
-        // the car: what it gives; standing still with the engine off until it answers
-        const v = Object.assign({ rpm: 0, speed: 0, gear: 0 }, obd.state === 'live' ? obdHud : {});
+        // the car: what it gives; no speed until it answers
+        const v = Object.assign({ rpm: 0, speed: null, gear: 0 }, obd.state === 'live' ? obdHud : {});
         rally.setSignals('manual', v, obd.state === 'live');       // the car itself says how far we drive, phone or no phone
     }
 }

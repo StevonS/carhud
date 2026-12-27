@@ -127,8 +127,17 @@ ok('the map without a route: position and streets while parked, driving and afte
     assert(Math.abs(a.streets[0][0][1]) < 2, 'the closest street runs through the car');
     fix(43.36, -80.31, 90, 50); h = r._streets(Date.now(), 50); assert(Math.abs(h.h - Math.PI / 2) < 0.01); assert.strictEqual(r.free.street, 'Row 0');
     sent.length = 0; fix(43.36, -80.306, 90, 50); h = r._streets(Date.now(), 50); assert(Math.abs(h.x - 323) < 5, h.x); assert.strictEqual(sent.filter((m) => m.t === 'around').length, 1);
-    fs.writeFileSync(path.join(dir, 'position.json'), JSON.stringify({ lat: 43.36, lon: -80.306, heading: 90 })); fs.writeFileSync(path.join(dir, 'streets.json'), JSON.stringify({ from: [-80.31, 43.36], roads }));
-    const q = new Rally({ dataDir: dir, phone: phone() }), s2 = []; q.on('road', (m) => s2.push(m)); h = q._streets(Date.now(), 0); assert(!h.fresh && h.h > 1.5); assert.strictEqual(s2[0].streets.length, 13); assert.deepStrictEqual(q.roadsFrom, [-80.31, 43.36]);
+    const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'rally-'));
+    fs.writeFileSync(path.join(dir2, 'position.json'), JSON.stringify({ lat: 43.36, lon: -80.306, heading: 90 })); fs.writeFileSync(path.join(dir2, 'streets.json'), JSON.stringify({ from: [-80.31, 43.36], roads }));
+    const q = new Rally({ dataDir: dir2, phone: phone() }), s2 = []; q.on('road', (m) => s2.push(m)); h = q._streets(Date.now(), 0); assert(!h.fresh && h.h > 1.5); assert.strictEqual(s2[0].streets.length, 13); assert.deepStrictEqual(q.roadsFrom, [-80.31, 43.36]);
+});
+ok('nothing measures the speed: a dash and no distance, never the last number', () => {
+    const fs = require('fs'), os = require('os'), path = require('path'), { Rally } = require('../server/rally'), { EventEmitter } = require('events');
+    let fresh = true; const ph = Object.assign(new EventEmitter(), { nav: {}, gps: { speed: 50 }, gpsFresh: () => fresh }), r = new Rally({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'rally-')), phone: ph });
+    let f; r.on('frame', (m) => { f = m; }); const go = () => { r.n = 1; r.lastTick = Date.now() - 100; r._tick(); return f.speed; };
+    r.setSignals('manual', { rpm: 0, speed: null, gear: 0 }); assert.strictEqual(go(), 50);          // the OBD cable came loose, the phone still knows
+    fresh = false; const d = r.trip.driven; assert.strictEqual(go(), null); assert.strictEqual(r.trip.driven, d);
+    r.setSignals('manual', { rpm: 800, speed: 0, gear: 0 }, true); assert.strictEqual(go(), 0);      // standing still, and the car says so
 });
 ok('Atlas: refuses while moving, hands the adapter over and back', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-')); let log = [];

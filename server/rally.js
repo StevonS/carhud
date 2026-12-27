@@ -21,6 +21,9 @@ const PAGES = [['map', 'Map'], ['codriver', 'Co-driver'], ['engine', 'Engine'], 
 const WINDOW = [250, 1500];            // metres of road behind / ahead that the screens get
 const TURNS = /^(turn|end of road|roundabout|rotary|roundabout turn|fork|on ramp|off ramp|merge)$/;
 
+/** saves in one step: the car can cut the power at any moment, and half a file is worse than an old one */
+function keep(file, text) { fs.writeFile(file + '.part', text, (e) => { if (!e) fs.rename(file + '.part', file, () => {}); }); }
+
 class Rally extends EventEmitter {
     constructor({ dataDir, phone }) {
         super();
@@ -82,7 +85,7 @@ class Rally extends EventEmitter {
     setRoads(list, old) {
         const n = this.roads.setRoads(list); this.aroundAt = null; this._pick();
         // kept for the next start: the map is there before the phone has downloaded anything
-        if (!old) { const g = this.gps || this.spot; this.roadsFrom = g ? [g.lon, g.lat] : null; fs.writeFile(path.join(this.dir, 'streets.json'), JSON.stringify({ when: Date.now(), from: this.roadsFrom, roads: list }), () => {}); }
+        if (!old) { const g = this.gps || this.spot; this.roadsFrom = g ? [g.lon, g.lat] : null; keep(path.join(this.dir, 'streets.json'), JSON.stringify({ when: Date.now(), from: this.roadsFrom, roads: list })); }
         return n;
     }
     /** where the car was last, and the streets there */
@@ -98,7 +101,7 @@ class Rally extends EventEmitter {
         const now = Date.now(), was = this.kept;
         this.spot = { lat: g.lat, lon: g.lon, heading: this.heading === undefined ? null : this.heading };
         if (was && (now - was.at < 20000 || Math.abs(was.lat - g.lat) + Math.abs(was.lon - g.lon) < 0.0002)) return;
-        this.kept = { at: now, lat: g.lat, lon: g.lon }; fs.writeFile(path.join(this.dir, 'position.json'), JSON.stringify(this.spot), () => {});
+        this.kept = { at: now, lat: g.lat, lon: g.lon }; keep(path.join(this.dir, 'position.json'), JSON.stringify(this.spot));
     }
     /** the map without a route: the streets around the car, in metres from a fixed point. Sent again as the car moves on */
     _streets(now, speed) {
@@ -171,9 +174,9 @@ class Rally extends EventEmitter {
         else {
             v = Object.assign({}, this.manual);
             // sideways G only comes from the phone's GPS; the pull you feel is away from the bend
-            if (this.phone.gpsFresh()) { v.gLat = -(this.phone.gLat || 0); if (!v.speed && !v.rpm && this.gps.speed) v.speed = this.gps.speed; }
+            if (this.phone.gpsFresh()) { v.gLat = -(this.phone.gLat || 0); if (typeof v.speed !== 'number' || !v.speed && !v.rpm) v.speed = this.phone.gps && this.phone.gps.speed || 0; }
         }
-        v.speed = v.speed || 0;
+        this.noSpeed = typeof v.speed !== 'number'; v.speed = v.speed || 0;      // nothing measures it: the HUD shows a dash, not a number
         this.values = v;
         this.gmaps.drive(v.speed / 3.6 * dt, this.sure);
         const T = this.trip;
@@ -211,7 +214,7 @@ class Rally extends EventEmitter {
         const v = this.values, r = (x, d) => (typeof x === 'number' && isFinite(x) ? Math.round(x * 10 ** d) / 10 ** d : null), T = this.trip;
         const f = { t: 'rally', page: this.set.page, gearbox: this.set.gearbox, redline: this.set.redline, coolantMax: this.set.coolantMax, oilMax: this.set.oilMax,
             // shown as the car's own speedometer reads it; everything that counts (distance, notes, trips) uses the real figure
-            speed: r(v.speed * (1 + this.set.speedTrim / 100), 1), rpm: r(v.rpm, 0), gear: v.gear || 0, boost: r(v.boost, 2), coolant: r(v.coolant, 0), oil: r(v.oil, 0), iat: r(v.iat, 0), gLong: r(v.gLong, 2), gLat: r(v.gLat, 2),
+            speed: this.noSpeed ? null : r(v.speed * (1 + this.set.speedTrim / 100), 1), rpm: r(v.rpm, 0), gear: v.gear || 0, boost: r(v.boost, 2), coolant: r(v.coolant, 0), oil: r(v.oil, 0), iat: r(v.iat, 0), gLong: r(v.gLong, 2), gLat: r(v.gLat, 2),
             at: r(at, 1), seconds: r(T.seconds, 1), driven: Math.round(T.driven), splits: T.splits.slice(-3), splitCount: T.splits.length, gps: this.phone.gpsFresh() };
         if (this.report) f.report = this.report;
         if (this.mode === 'demo' && !this.gmaps.active()) {

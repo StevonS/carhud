@@ -147,7 +147,7 @@ class Phone extends EventEmitter {
     /** HUD values while driving on GPS alone (no OBD): speed and G; gear isn't known, so 1 while moving. */
     hudValues() {
         const g = this.gps, sp = g && g.speed !== null ? g.speed : 0;
-        if (!this.gpsFresh()) return { rpm: 0, speed: 0, gear: 0 };
+        if (!this.gpsFresh()) return { rpm: 0, speed: null, gear: 0 };       // not known, which isn't the same as standing still
         if (sp >= 3) this.stillSince = 0; else if (!this.stillSince) this.stillSince = Date.now();
         const parked = this.stillSince && Date.now() - this.stillSince > 3000;
         return { speed: Math.round(sp), rpm: 0, gear: parked ? 0 : 1, gLong: Math.round(this.gLong * 100) / 100, gLat: Math.round(this.gLat * 100) / 100 };

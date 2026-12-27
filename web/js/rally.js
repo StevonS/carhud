@@ -70,7 +70,7 @@
     speed(s, care) {
       const night = this.page === 'night' && !s.report, x = night ? 520 : 236;
       const color = care === 3 ? R : night ? '#ffb52e' : W;
-      this.text(String(Math.round(s.speed)), x, night ? 330 : 236, night ? 270 : 176, color, 'right');
+      this.text(s.speed === null ? '–' : String(Math.round(s.speed)), x, night ? 330 : 236, night ? 270 : 176, color, 'right');
       this.text('km/h', x - 4, night ? 380 : 274, 30, D, 'right', 600);
       if (s.report) return;
       if (night) return;
