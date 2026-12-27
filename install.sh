@@ -28,6 +28,7 @@ changed() {   # changed <name> <value>: true when value differs from last time (
     echo "$2" > "$f.new"; return 0
 }
 remember() { [ -f "$STATE/$1.new" ] && mv "$STATE/$1.new" "$STATE/$1"; true; }
+echo unfinished > "$STATE/applied"      # until the last line below: `carhud update` then knows to do it again
 echo "RallyHUD $VERSION: $MODE for user '$USER_NAME' from $DIR ($(date))"
 
 # ---------------------------------------------------------------------------------------------
@@ -107,7 +108,7 @@ else:
 open(conf, 'w').write(have)
 PY
 fi
-conf_get() { sed -n "s/^$1=//p" "$CONF" | tail -n1 | sed 's/^"\(.*\)"$/\1/'; }
+conf_get() { sed -n "s/^$1=//p" "$CONF" | tail -n1 | sed -e 's/\r$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; }
 USER_APPS=$(conf_get USER_APPS_DIR); USER_APPS=${USER_APPS:-$USER_HOME/carhud-apps}
 MEDIA=$(conf_get MEDIA_DIR); MEDIA=${MEDIA:-$USER_HOME/Music}
 
@@ -209,7 +210,16 @@ if [ -z "$AP_PASS" ]; then
     if grep -q '^PHONE_AP_PASSWORD=' "$CONF"; then sed -i "s/^PHONE_AP_PASSWORD=.*/PHONE_AP_PASSWORD=$AP_PASS/" "$CONF"; else echo "PHONE_AP_PASSWORD=$AP_PASS" >> "$CONF"; fi
     echo "hotspot password created: $AP_PASS (in $CONF)"
 fi
-if command -v nmcli >/dev/null && systemctl is-active --quiet NetworkManager; then
+# Wi-Fi passwords are 8 to 63 plain characters. The hotspot is optional (the Android app uses Bluetooth), so a wrong
+# one only leaves the hotspot as it was: the rest of the install goes on.
+AP_OK=1
+if [ ${#AP_PASS} -lt 8 ] || [ ${#AP_PASS} -gt 63 ] || printf '%s' "$AP_PASS" | LC_ALL=C grep -q '[^ -~]'; then
+    AP_OK=0
+    echo "WARNING: PHONE_AP_PASSWORD in $CONF is ${#AP_PASS} characters long; it has to be 8 to 63 plain letters, digits or symbols."
+    echo "         The car's Wi-Fi hotspot was skipped. To set it: sudo nano $CONF, then carhud update --force"
+fi
+if [ $AP_OK = 0 ]; then :
+elif command -v nmcli >/dev/null && systemctl is-active --quiet NetworkManager; then
     WIFI_IF=$(nmcli -t -f DEVICE,TYPE device | awk -F: '$2=="wifi"{print $1; exit}')
     # what a Raspberry Pi's Wi-Fi chip needs for a WPA2 hotspot (NetworkManager's defaults fail on it)
     AP_CH=$(conf_get PHONE_AP_CHANNEL); AP_CH=${AP_CH:-6}
@@ -220,19 +230,19 @@ if command -v nmcli >/dev/null && systemctl is-active --quiet NetworkManager; th
         PRIO=-100; [ "$AP_MODE" = on ] && PRIO=100
         if nmcli -t -f NAME connection show | grep -qx carhud-ap; then
             # change it in place: deleting it would drop phones connected to it right now
-            nmcli connection modify carhud-ap 802-11-wireless.ssid "$AP_SSID" 802-11-wireless-security.psk "$AP_PASS" connection.autoconnect-priority "$PRIO" $AP_FIX
+            nmcli connection modify carhud-ap 802-11-wireless.ssid "$AP_SSID" 802-11-wireless-security.psk "$AP_PASS" connection.autoconnect-priority "$PRIO" $AP_FIX || echo "WARNING: the Wi-Fi hotspot settings could not be changed (above)"
         else
             nmcli connection add type wifi ifname "$WIFI_IF" con-name carhud-ap autoconnect yes ssid "$AP_SSID" \
                 802-11-wireless.mode ap 802-11-wireless.band bg ipv4.method shared ipv4.addresses 10.42.0.1/24 \
-                802-11-wireless-security.key-mgmt wpa-psk 802-11-wireless-security.psk "$AP_PASS" connection.autoconnect-priority "$PRIO" $AP_FIX >/dev/null
+                802-11-wireless-security.key-mgmt wpa-psk 802-11-wireless-security.psk "$AP_PASS" connection.autoconnect-priority "$PRIO" $AP_FIX >/dev/null || echo "WARNING: the Wi-Fi hotspot could not be made (above)"
         fi
         # the hotspot itself runs on hostapd (carhud-wifi): NetworkManager's profile stays as the fallback only
         AP_BACKEND=$(conf_get PHONE_AP_BACKEND); AP_BACKEND=${AP_BACKEND:-hostapd}
         if [ "$AP_BACKEND" = hostapd ] && command -v hostapd >/dev/null; then
-            nmcli connection modify carhud-ap connection.autoconnect no >/dev/null 2>&1
+            nmcli connection modify carhud-ap connection.autoconnect no >/dev/null 2>&1 || true
             systemctl mask hostapd >/dev/null 2>&1 || true      # Debian's own hostapd service; carhud-wifi runs its own
         else
-            nmcli connection modify carhud-ap connection.autoconnect yes >/dev/null 2>&1
+            nmcli connection modify carhud-ap connection.autoconnect yes >/dev/null 2>&1 || true
         fi
         install -m 644 "$DIR/system/carhud-wifi-auto.service" /etc/systemd/system/carhud-wifi-auto.service
         systemctl daemon-reload; systemctl enable carhud-wifi-auto >/dev/null 2>&1 || true
@@ -277,6 +287,7 @@ sed -e "s#@USER@#$USER_NAME#g" -e "s#@DIR@#$DIR#g" "$DIR/system/carhud.service" 
 systemctl daemon-reload
 systemctl enable carhud >/dev/null 2>&1
 systemctl restart carhud
+echo done > "$STATE/applied"
 echo "carhud service (re)started"
 
 # the screens script changed: reopen the screens if the desktop is up

@@ -23,7 +23,7 @@ STATE=/var/lib/carhud
 SELF=$(readlink -f "$0")
 [ "$(id -u)" = 0 ] || exec sudo "$SELF" "$@"
 CONF=${CARHUD_CONF:-/etc/carhud.conf}
-conf_get() { sed -n "s/^$1=//p" "$CONF" 2>/dev/null | tail -n1 | sed 's/^"\(.*\)"$/\1/'; }
+conf_get() { sed -n "s/^$1=//p" "$CONF" 2>/dev/null | tail -n1 | sed -e 's/\r$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; }
 log() { echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
 wifi_if() { nmcli -t -f DEVICE,TYPE device | awk -F: '$2=="wifi"{print $1; exit}'; }
 active() { nmcli -t -f NAME,TYPE connection show --active | awk -F: '$2 ~ /wireless/ {print $1; exit}'; }
@@ -64,6 +64,7 @@ checks() {
     local ok=1 c
     [ -n "$PASS" ] || [ "${1:-}" = open ] || { log "PROBLEM: no PHONE_AP_PASSWORD in $CONF (carhud update makes one)"; ok=0; }
     [ ${#PASS} -ge 8 ] || [ "${1:-}" = open ] || { log "PROBLEM: the hotspot password must be at least 8 characters"; ok=0; }
+    [ ${#PASS} -le 63 ] || [ "${1:-}" = open ] || { log "PROBLEM: the hotspot password must be at most 63 characters"; ok=0; }
     [ "$NO_HOSTAPD" = 1 ] && log "note: hostapd isn't installed (carhud update installs it), using NetworkManager's hotspot, which phones may refuse"
     [ "$BACKEND" = hostapd ] || has_con "$CON" || [ "${1:-}" = open ] || { log "PROBLEM: no hotspot profile '$CON' (run: carhud update, and check PHONE_AP isn't off)"; ok=0; }
     command -v dnsmasq >/dev/null || [ -x /usr/sbin/dnsmasq ] || { log "PROBLEM: dnsmasq is missing; the hotspot needs it to hand out addresses (sudo apt install dnsmasq-base)"; ok=0; }

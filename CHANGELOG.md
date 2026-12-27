@@ -1,5 +1,9 @@
 # Changelog
 
+## RallyHUD 1.6.2
+- Fixed: a hotspot password shorter than 8 characters (or longer than 63) stopped the whole update with "psk: property is invalid". The update now says what's wrong, skips the hotspot and carries on. Quotes and stray spaces around settings are ignored.
+- `carhud update` finishes an update that stopped half way, instead of saying "Already up to date".
+
 ## RallyHUD 1.6.1
 - Fixed: "No Bluetooth adapter found" when pairing, although Bluetooth was running. After the Bluetooth service restarted (an update does that), the HUD kept asking the old one. It now finds the adapter by itself within a few seconds.
 

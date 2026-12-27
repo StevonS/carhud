@@ -20,7 +20,9 @@ if [ "${1:-}" = "--check" ]; then
     if [ "$LOCAL" = "$REMOTE" ]; then echo "Up to date."; else echo "Update available:"; $GIT log --oneline "$LOCAL..$REMOTE"; fi
     exit 0
 fi
-if [ "$LOCAL" = "$REMOTE" ] && [ "${1:-}" != "--force" ]; then echo "Already up to date."; exit 0; fi
+UNFINISHED=0; [ "$(cat /var/lib/carhud/applied 2>/dev/null)" = unfinished ] && UNFINISHED=1
+if [ "$LOCAL" = "$REMOTE" ] && [ $UNFINISHED = 1 ]; then echo "The last update stopped half way: doing it again."; fi
+if [ "$LOCAL" = "$REMOTE" ] && [ $UNFINISHED = 0 ] && [ "${1:-}" != "--force" ]; then echo "Already up to date."; exit 0; fi
 
 if [ -n "$($GIT status --porcelain --untracked-files=no)" ]; then
     echo "You changed files in $DIR; keeping a copy of your changes with git stash."
