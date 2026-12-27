@@ -141,7 +141,18 @@ rally.on('settings', (s) => broadcast(Object.assign({ t: 'settings' }, s)));
 rally.on('frame', (m) => toDisplays(m));
 rally.on('road', (m) => toDisplays(m, true));
 /** the co-driver speaks: on the phone that offered to (its sound goes to the car through Android Auto), else on the Pi */
+const appVoices = new Set();           // open connections from the Android app
+function sendCall(say) {
+    // [urgent, rate, bytes] as 32-bit numbers, then the sound; an empty one every few seconds keeps the line open
+    const s = say ? voice.pcm(rally.set.voiceId, say, rally.set.voiceVolume) : { rate: 0, data: Buffer.alloc(0) }, h = Buffer.alloc(12);
+    h.writeInt32BE(say && say[0] === 'triple caution' ? 1 : 0, 0); h.writeInt32BE(s.rate, 4); h.writeInt32BE(s.data.length, 8);
+    const b = Buffer.concat([h, s.data]);
+    appVoices.forEach((r) => { if (r.writableLength < 500000) r.write(b); else r.destroy(); });
+}
+setInterval(() => sendCall(null), 4000).unref();
 function speak(say) {
+    // the Android app first: it lowers the music while it speaks
+    if (appVoices.size) { try { sendCall(say); return; } catch (e) { log('error', 'voice: ' + e.message); } }
     const phones = Array.from(dataClients).filter((c) => c.speaks);
     phones.forEach((c) => c.send({ t: 'call', say, voice: rally.set.voiceId, volume: rally.set.voiceVolume }));
     if (!phones.length) voice.say(rally.set.voiceId, say, rally.set.voiceVolume);
@@ -447,6 +458,22 @@ const routes = {
         const b = await body(req);
         try { phone.setRoute(b.route); broadcast(routeMsg(), (c) => c.wantsData); json(res, 200, { ok: true }); } catch (e) { json(res, 400, { error: e.message }); }
     },
+    /* the co-driver's voice as a stream, for the Android app */
+    'GET /api/rally/calls': (req, res) => {
+        res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' }); res.flushHeaders(); req.socket.setNoDelay(true);
+        appVoices.add(res); voice.stop(); log('info', 'voice: played by the Android app');
+        res.on('close', () => { if (appVoices.delete(res)) log('info', 'voice: Android app gone'); });
+    },
+    /* Google Maps' next turn, from the Android app */
+    'POST /api/phone/gmaps': async (req, res) => {
+        const b = await body(req), g = rally.gmaps;
+        if (b.end) { if (g.now) log('info', 'google maps: directions ended'); g.end(); return json(res, 200, {}); }
+        const icon = g.icon && g.icon.id;
+        if (g.update(b)) log('info', 'google maps: directions started');
+        if (g.icon && g.icon.id !== icon) toDisplays(Object.assign({ t: 'navicon' }, g.icon), true);
+        json(res, 200, { read: g.turn() });
+    },
+    'GET /api/phone/gmaps': (req, res) => json(res, 200, { active: rally.gmaps.active(), raw: rally.gmaps.raw, turn: rally.gmaps.turn(), left: rally.gmaps.left() }),
     'POST /api/phone/route/clear': (req, res) => { phone.clearRoute(); broadcast(routeMsg(), (c) => c.wantsData); json(res, 200, {}); },
     'POST /api/phone/simulate': async (req, res) => { const b = await body(req); json(res, 200, { simulating: phone.simulate(b.speed) }); },
     'GET /api/phone/config': (req, res) => json(res, 200, phoneConfig()),
@@ -638,7 +665,7 @@ const onWs = (c, req) => {
     if (c.wantsLog) logs.forEach((e) => c.send(e));
     if (q.get('target')) {
         c.frames = c.bytes = c.skipped = c.lastFrame = 0; c.minGap = Number(q.get('fps')) > 0 ? 900 / Number(q.get('fps')) : 0;
-        displays.add(c); if (rally.sent) c.send(rally.roadMsg);
+        displays.add(c); if (rally.sent) c.send(rally.roadMsg); if (rally.gmaps.icon) c.send(Object.assign({ t: 'navicon' }, rally.gmaps.icon));
     }
 };
 ws.attach(server, (u) => u.split('?')[0] === '/ws', onWs);

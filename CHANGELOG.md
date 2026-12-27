@@ -1,5 +1,10 @@
 # Changelog
 
+## RallyHUD 1.3.0
+- Google Maps: while it navigates, the next turn, distance and arrival time show on the Map page, and the pace notes follow its turns (Android app 2.0).
+- The co-driver is louder: 100% is about 5 dB up, and the volume goes to 150%.
+- The Android app can play the calls, turning the music down while they're spoken.
+
 ## RallyHUD 1.2.0
 - RallyHUD for Android: pages, voice and timer on the car's touchscreen through Android Auto.
 

@@ -18,6 +18,7 @@
     set(k, v) { this.opts[k] = v; }
     message(m) {
       if (m.t === 'road') { this.road = m.road && Object.assign(m.road, { line: Pacenotes.line(m.road.pts) }); return; }
+      if (m.t === 'navicon') { const i = new Image(); i.onload = () => { this.hud.icon = { id: m.id, img: i }; }; i.src = m.src; return; }
       if (m.t !== 'rally') return;
       this.frame = m; this.got = performance.now(); this._m++; this._b += JSON.stringify(m).length;
     }

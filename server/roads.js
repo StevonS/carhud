@@ -5,13 +5,22 @@
  * carries straight on. Where nobody can say which way you'll go, it stops: the notes end with "junction ahead".
  *
  *   setRoads([{ name, oneway, pts: [[lon, lat], ...] }])
- *   fix({ lat, lon, heading, speed }) -> { pts: [[x, y]...], at, junction } or null
+ *   fix({ lat, lon, heading, speed }, hint) -> { pts: [[x, y]...], at, junction, turned } or null
+ *     hint: { dist, dir, name } the next turn, when Google Maps is navigating: then it knows which way to go
  */
 const K = Math.PI / 180 * 6371000;
 const AHEAD = 1200, BEHIND = 90;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 const dirOf = (a, b) => Math.atan2(b[0] - a[0], b[1] - a[1]);
+
+/** street names as people and maps write them: "King St. W" = "King Street West" */
+const SHORT = { street: 'st', road: 'rd', avenue: 'ave', drive: 'dr', boulevard: 'blvd', crescent: 'cres', court: 'crt', ct: 'crt', lane: 'ln', highway: 'hwy', parkway: 'pkwy', place: 'pl', terrace: 'terr', regional: 'reg', north: 'n', south: 's', east: 'e', west: 'w' };
+const plain = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9 ]+/g, ' ').trim().split(/\s+/).map((w) => SHORT[w] || w).join(' ');
+function sameStreet(way, said) {
+    const a = plain(way); if (!a || !said) return false;
+    return String(said).split(/[\/;,]| toward /i).some((x) => { const b = plain(x); return !!b && (a === b || a + ' ' === b.slice(0, a.length + 1) || b + ' ' === a.slice(0, b.length + 1)); });
+}
 
 class Roads {
     constructor() { this.ways = []; this.nodes = new Map(); this.origin = null; this.trail = []; this.last = null; }
@@ -63,15 +72,15 @@ class Roads {
             const w = this.ways[w2];
             [1, -1].forEach((d) => {
                 if (!w.pts[j + d] || (d < 0 && w.oneway) || (w2 === wi && j === i && d === -dir)) return;
-                const turn = Math.abs(wrap(dirOf(w.pts[j], w.pts[j + d]) - heading));
+                const signed = wrap(dirOf(w.pts[j], w.pts[j + d]) - heading), turn = Math.abs(signed);
                 if (turn > 2.8) return;
-                out.push({ wi: w2, i: j, dir: d, turn, same: w.name && w.name === this.ways[wi].name });
+                out.push({ wi: w2, i: j, dir: d, turn, signed, name: w.name, same: w.name && w.name === this.ways[wi].name });
             });
         });
         return out;
     }
 
-    fix(f) {
+    fix(f, hint) {
         if (!this.ways.length || f.heading === null || f.heading === undefined) return null;
         const p = this.toXY(f.lon, f.lat), m = this.match(p, f.heading * Math.PI / 180);
         if (!m) { this.trail = []; this.last = null; return null; }
@@ -83,7 +92,7 @@ class Roads {
         const pts = t.slice(); if (dist(pts[pts.length - 1], m.q) > 0.5) pts[pts.length - 1] = m.q;
         let at = 0; for (let k = 1; k < pts.length; k++) at += dist(pts[k - 1], pts[k]);
 
-        let { wi, i, dir } = m, ahead = 0, junction = false, cur = m.q;
+        let { wi, i, dir } = m, ahead = 0, junction = false, cur = m.q, turned = null;
         for (let guard = 0; ahead < AHEAD && guard < 3000; guard++) {
             const w = this.ways[wi], next = w.pts[i];
             if (!next) break;
@@ -91,14 +100,26 @@ class Roads {
             if (step > 0.5) { pts.push(next); ahead += step; cur = next; }
             const outs = this.exits(w.keys[i], wi, i, dir, heading);
             if (!outs.length) break;                                    // dead end
+            if (hint && !turned) {
+                // Google's distances are rounded, and measured to the middle of the junction
+                const off = Math.abs(ahead - hint.dist), named = outs.filter((x) => !x.same && sameStreet(x.name, hint.name));
+                let take = off < Math.max(80, hint.dist * 0.2) && named.length ? named.sort((a, b) => (hint.dir ? (Math.sign(a.signed) === hint.dir ? 0 : 9) - (Math.sign(b.signed) === hint.dir ? 0 : 9) : 0) + a.turn - b.turn)[0] : null;
+                if (!take && hint.dir && !hint.round && off < Math.max(35, hint.dist * 0.12)) take = outs.filter((x) => x.signed * hint.dir > 0.35).sort((a, b) => b.turn - a.turn).find((x) => x.turn < 2.4) || null;
+                if (take) {
+                    turned = { len: at + ahead, dir: take.turn > 0.35 ? Math.sign(take.signed) : 0, name: take.name };
+                    ({ wi, i, dir } = take); i += dir; continue;
+                }
+            }
             if (outs.length === 1) { ({ wi, i, dir } = outs[0]); i += dir; continue; }
             outs.sort((a, b) => (a.turn - (a.same ? 0.5 : 0)) - (b.turn - (b.same ? 0.5 : 0)));
             // carrying on is only obvious when it's fairly straight (or keeps the road's name) and clearly the straightest
             const o = outs[0], other = Math.min(...outs.slice(1).map((x) => x.turn));
+            const before = hint && !turned && ahead < hint.dist - Math.max(80, hint.dist * 0.2);     // Google would have said if we turned here
+            if (before && o.turn < 0.9) { ({ wi, i, dir } = o); i += dir; continue; }
             if ((o.turn > 0.7 && !o.same) || (other - o.turn < 0.25 && !o.same)) { junction = true; break; }
             ({ wi, i, dir } = o); i += dir;
         }
-        return pts.length > 1 ? { pts, at, junction } : null;
+        return pts.length > 1 ? { pts, at, junction, turned } : null;
     }
 
     /** the roads around a point, for the map */

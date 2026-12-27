@@ -63,6 +63,32 @@ ok('no route: not the wrong way up a one-way', () => {
     const r = new Roads(); r.setRoads([{ name: 'A', oneway: true, pts: [ll(0, 0), ll(0, 300)] }]); const p = ll(0, 150);
     assert(r.fix({ lon: p[0], lat: p[1], heading: 0 })); assert.strictEqual(r.fix({ lon: p[0], lat: p[1], heading: 180 }), null);
 });
+const { GoogleMaps, parse } = require('../server/gmaps');
+ok('Google Maps: reads the different ways it words a turn', () => {
+    const p = (n) => { const r = parse(n); return [r.dist, r.step && r.step.type + ' ' + r.step.modifier, r.name, r.left, r.eta]; };
+    assert.deepStrictEqual(p({ title: '300 m · Turn right onto King St W', sub: '12 min · 5.3 km · 18:34 ETA' }), [300, 'turn right', 'King St W', 5300, '18:34']);
+    assert.deepStrictEqual(p({ title: '1.2 km', text: 'Castlemore Ave', sub: '6:34 PM ETA' }), [1200, null, 'Castlemore Ave', null, '6:34 PM']);
+    assert.deepStrictEqual(p({ title: 'Turn left onto Main Street', views: ['450\u00a0m', '8 min', '3,4 km', 'Exit navigation'] }), [450, 'turn left', 'Main Street', 3400, '']);
+    assert.deepStrictEqual(p({ title: 'In 80 m, at the roundabout, take the 2nd exit onto Franklin Blvd' }), [80, 'roundabout ', 'the roundabout, take the 2nd exit onto Franklin Blvd'].slice(0, 2).concat(['Franklin Blvd', null, '']));
+    assert.deepStrictEqual(p({ title: '0.3 mi · Keep left', text: 'Then turn right onto Side Rd' }), [483, 'fork slight left', '', null, '']);
+    assert.deepStrictEqual(p({ title: 'Turn left onto Main Street', views: ['8 min', '3.4 km'] }), [null, 'turn left', 'Main Street', 3400, '']);
+    assert.deepStrictEqual(p({ title: 'Rerouting...', text: '' }), [null, null, '', null, '']);
+    assert.deepStrictEqual(p({ title: 'Head north on Hwy 8', sub: 'Arrive at 9:05 a.m.' }), [null, 'continue straight', 'Hwy 8', null, '9:05 a.m.']);
+});
+ok('Google Maps: counts down between updates and forgets when it stops', () => {
+    const g = new GoogleMaps(), n = { title: '300 m · Turn right onto King St' };
+    assert(g.update(n, 1000)); g.drive(120); assert(!g.update(n, 16000)); assert.strictEqual(g.turn().dist, 180); assert(g.active(50000)); assert(!g.active(62000)); assert.strictEqual(g.turn(), null);
+});
+ok('Google Maps: takes the turn it announced, by name or by side, and drives past the others', () => {
+    const p = ll(0, 20), at = { lon: p[0], lat: p[1], heading: 0, speed: 50 }, ways = (h) => { const r = new Roads(); r.setRoads(town); return r.fix(at, h); };
+    const side = ways({ dist: 180, dir: 0, name: 'Side Street' }); assert(side.turned && side.turned.dir === -1 && !side.junction);
+    assert.deepStrictEqual(P.read(side.pts, [{ at: side.turned.len, dir: -1 }]).map(tag), ['jL']);
+    assert.strictEqual(ways({ dist: 170, dir: -1, name: '' }).turned.name, 'Side St');
+    const t = ways({ dist: 740, dir: 1, name: 'Cross Road' }); assert(t.turned && t.turned.dir === 1 && t.turned.name === 'Cross Rd');
+    const e = ll(ex + 300 * Math.sin(h) + 200 * Math.cos(h), ey + 300 * Math.cos(h) - 200 * Math.sin(h)), r = new Roads(); r.setRoads(town); const q = r.toXY(e[0], e[1]), z = t.pts[t.pts.length - 1];
+    assert(Math.hypot(q[0] - z[0], q[1] - z[1]) < 1, 'ends at the right-hand end of Cross Rd');
+    assert(ways(null).junction && !ways(null).turned);
+});
 ok('voices make sound', () => { voices.forEach((v) => { const s = new Voice().pcm(v.id, ['caution', 'three left']); let m = 0; for (let i = 0; i < s.data.length; i += 2) m = Math.max(m, Math.abs(s.data.readInt16LE(i))); assert(s.data.length > s.rate * 1.2 && m > 8000 && m <= 32767, v.id + ' ' + m); }); });
 ok('saved routes: save, list, reverse, delete, no escapes', () => {
     const s = new Saved(fs.mkdtempSync(path.join(os.tmpdir(), 'routes-'))), r = s.save('Hill Climb!', { coords: town[1].pts, steps: [{ type: 'turn', modifier: 'sharp left', location: end }] });

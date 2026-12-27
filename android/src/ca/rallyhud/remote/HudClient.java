@@ -17,7 +17,7 @@ public class HudClient {
     public static final String[] NAMES = { "Map", "Co-driver", "Engine", "Timer", "G-force", "Night" };
 
     private final String[] hosts;
-    private String good;
+    private volatile String good;
     public volatile String page = "";
     public volatile boolean voice = true;
 
@@ -37,6 +37,36 @@ public class HudClient {
     public void setVoice(Opener o, boolean on) throws IOException { call(o, "POST", "/api/setting", "{\"key\":\"voice\",\"value\":" + on + "}"); voice = on; }
     public void resetTimer(Opener o) throws IOException { call(o, "POST", "/api/rally/timer/reset", "{}"); }
     public void hearVoice(Opener o) throws IOException { call(o, "POST", "/api/rally/say", "{}"); }
+
+    /** Google Maps' notification, already as JSON; null = it stopped navigating */
+    public void maps(Opener o, String json) throws IOException { call(o, "POST", "/api/phone/gmaps", json == null ? "{\"end\":true}" : json); }
+
+    /** one spoken call: 16-bit mono sound */
+    public interface Ear { void hear(boolean urgent, int rate, byte[] pcm); void open(); }
+    /** listens to the co-driver until the connection drops */
+    public void listen(Opener o, Ear ear) throws IOException {
+        refresh(o);                                                  // finds the address that works
+        String h = good; if (h == null) throw new IOException("no address");
+        HttpURLConnection c = o.open(new URL("http://" + h + "/api/rally/calls"));
+        try {
+            c.setConnectTimeout(2500); c.setReadTimeout(12000);
+            if (c.getResponseCode() != 200) throw new IOException("the HUD is too old for this app: carhud update");
+            java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(c.getInputStream(), 65536));
+            ear.open();
+            while (true) {
+                boolean urgent = in.readInt() == 1; int rate = in.readInt(), n = in.readInt();
+                if (n < 0 || n > 4000000) throw new IOException("lost the thread");
+                if (n == 0) continue;
+                byte[] b = new byte[n]; in.readFully(b); ear.hear(urgent, rate, b);
+            }
+        } finally { c.disconnect(); }
+    }
+    public static String quote(CharSequence s) {
+        if (s == null) return "\"\"";
+        StringBuilder b = new StringBuilder("\"");
+        for (int i = 0; i < s.length(); i++) { char ch = s.charAt(i); if (ch == '"' || ch == '\\') b.append('\\').append(ch); else if (ch < 32 || ch > 126) b.append(String.format("\\u%04x", (int) ch)); else b.append(ch); }
+        return b.append('"').toString();
+    }
 
     private static String find(String s, String re) { Matcher m = Pattern.compile(re).matcher(s); return m.find() ? m.group(1) : null; }
 

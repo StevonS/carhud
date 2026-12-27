@@ -69,7 +69,7 @@
   <h2>Co-driver</h2>
   <div class="row2"><button id="voiceOn">Voice on</button><button id="hear">Hear it</button></div>
   <button id="speak" class="wide share" style="margin-top:8px">Play calls on this phone</button>
-  <div class="note" id="speakNote">For Android Auto: the phone's sound goes to the car's speakers. Turn it on each time you open this page.</div>
+  <div class="note" id="speakNote">On Android, the RallyHUD app does this better: it turns your music down while the co-driver speaks. Without the app, for Android Auto: the phone's sound goes to the car's speakers. Turn it on each time you open this page.</div>
   <label class="fld">Voice <select id="voiceId"></select></label>
   <label class="fld">Volume <select id="voiceVolume"></select></label>
   <label class="fld">Calls come <select id="timing"></select></label>
@@ -224,7 +224,7 @@
     if (m.say[0] === 'triple caution') { nodes.forEach((n) => { try { n.stop(); } catch (e) { /* done */ } }); playingUntil = 0; }
     if (playingUntil - actx.currentTime > 1.5) return;
     let t = Math.max(actx.currentTime + 0.03, playingUntil);
-    const gain = actx.createGain(); gain.gain.value = m.volume / 100; gain.connect(actx.destination);
+    const gain = actx.createWaveShaper(), curve = new Float32Array(2049); for (let i = 0; i < 2049; i++) curve[i] = Math.tanh((i / 1024 - 1) * 2.6 * m.volume / 100); gain.curve = curve; gain.connect(actx.destination);     // same loudness as server/voice.js
     m.say.forEach((p) => { const c = v.i.clips[p]; if (!c) return; const n = actx.createBufferSource(); n.buffer = v.w; n.connect(gain); n.start(t, c[0] / v.i.rate, c[1] / v.i.rate); nodes.push(n); t += c[1] / v.i.rate + 0.07; });
     nodes = nodes.slice(-12); playingUntil = t;
   }

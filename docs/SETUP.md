@@ -307,9 +307,9 @@ Wireless Android Auto uses the phone's Wi-Fi for the car's screen, so the phone 
 2. If the phone still goes wireless, turn off **Wireless Android Auto** in the phone's Android Auto settings.
 3. Join the **CarHUD** Wi-Fi. If the phone warns that it has no internet, choose to stay connected.
 4. Open the phone app and tap **Share location**. Keep it on the phone's screen.
-5. To hear the co-driver through the car's speakers, tap **Play calls on this phone** in the phone app, then **Hear it**. The calls then go phone → Android Auto → car. If the phone disconnects, the Pi plays them on its own sound output instead. Turn this on again each time you open the page.
+5. To hear the co-driver through the car's speakers, install the RallyHUD app (below). It plays the calls as directions, and the music goes down while they're spoken. Without the app (or on an iPhone), tap **Play calls on this phone** on the phone page instead; that doesn't turn the music down.
 
-Depending on the phone, a call may lower or pause your music.
+If the voice is too quiet: **Co-driver → Volume** on the phone page goes to 150%. Android Auto also keeps a separate volume for directions: turn the car's volume knob while a call is being spoken.
 
 ### Changing pages on the car's screen (Android)
 
@@ -323,6 +323,16 @@ Depending on the phone, a call may lower or pause your music.
 6. On the car's screen, open RallyHUD from the apps.
 
 It needs the CarHUD Wi-Fi, so Android Auto has to run over the cable (above). To update it, install the new file over the old one; if Android refuses, uninstall the old one first (it keeps no data). Its code and build script are in `android/`.
+
+### Google Maps directions on the HUD (Android)
+
+Google gives other apps no access to its live route, so the RallyHUD app reads the next turn from Google Maps' navigation notification and sends it to the Pi.
+
+1. In the RallyHUD app, tap **Allow Google Maps directions** and switch RallyHUD on. If the switch is greyed out: phone Settings → Apps → RallyHUD → three dots → **Allow restricted settings**, then try again.
+2. Start navigating in Google Maps, on the phone or the car's screen.
+3. The Map page shows the next turn, distance, what's left and the arrival time. With *Share location* on, the Pi also follows Google's turns on its own map (OpenStreetMap), and the co-driver reads the bends along the way.
+
+A route or saved route started in RallyHUD goes first: end it to see Google's. If a turn shows wrongly, `http://carhud.local:8078/api/phone/gmaps` shows exactly what Google Maps said; the reading is in `server/gmaps.js`.
 
 ---
 

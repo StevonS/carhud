@@ -27,6 +27,7 @@ final class Hud implements HudClient.Opener {
     private volatile Network wifi;
 
     private Hud(Context c) {
+        voice = new Voice(c, this);
         // the car's hotspot has no internet, so Android would send our requests out over mobile data: ask for the Wi-Fi itself
         ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
         cm.requestNetwork(new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), new ConnectivityManager.NetworkCallback() {
@@ -38,6 +39,7 @@ final class Hud implements HudClient.Opener {
         Network n = wifi;
         return (HttpURLConnection) (n != null ? n.openConnection(u) : u.openConnection());
     }
+    final Voice voice;
     void run(final Job job, final Done done) {
         worker.execute(new Runnable() { @Override public void run() {
             boolean ok = false;

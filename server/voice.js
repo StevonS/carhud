@@ -12,6 +12,10 @@ const { EventEmitter } = require('events');
 const DIR = path.join(__dirname, '..', 'sounds', 'voices');
 const TABLE = Int16Array.from({ length: 256 }, (_, i) => { const u = i / 127.5 - 1; return Math.round(Math.sign(u) * (Math.pow(256, Math.abs(u)) - 1) / 255 * 32000); });
 
+// The recordings leave headroom; music doesn't. 100% lifts the voice to about music's loudness, and the tanh rounds off
+// the peaks so they don't crackle. The phone page does the same sum.
+const BOOST = 2.6;
+
 class Voice extends EventEmitter {
     constructor(player) { super(); this.player = player || 'aplay'; this.cache = {}; this.child = null; this.next = null; this.failed = 0; }
 
@@ -25,11 +29,12 @@ class Voice extends EventEmitter {
     }
     /** phrases -> 16-bit sound, with a breath between them */
     pcm(id, phrases, volume) {
-        const v = this._load(id), gap = Math.round(v.rate * 0.07), g = Math.max(0, Math.min(100, volume === undefined ? 100 : volume)) / 100;
+        const v = this._load(id), gap = Math.round(v.rate * 0.07), g = Math.max(0, Math.min(150, volume === undefined ? 100 : volume)) / 100;
+        const loud = Int16Array.from(TABLE, (x) => Math.round(Math.tanh(x / 32000 * BOOST * g) * 32000));
         const clips = phrases.map((p) => v.clips[p]).filter(Boolean);
         const out = Buffer.alloc(clips.reduce((n, c) => n + c[1] + gap, gap) * 2);
         let at = gap;
-        clips.forEach(([s, n]) => { for (let i = 0; i < n; i++) out.writeInt16LE(Math.round(TABLE[v.data[s + i]] * g), (at + i) * 2); at += n + gap; });
+        clips.forEach(([s, n]) => { for (let i = 0; i < n; i++) out.writeInt16LE(loud[v.data[s + i]], (at + i) * 2); at += n + gap; });
         return { rate: v.rate, data: out };
     }
     index(id) { const v = this._load(id); return { rate: v.rate, clips: v.clips }; }

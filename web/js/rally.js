@@ -80,7 +80,7 @@
     /* ---------- pages ---------- */
     map(s) {
       const g = this.g, cx = 545, cy = 360, scale = clamp(0.95 - s.speed / 260, 0.55, 0.95), road = s.road;
-      if (!road || s.at === null) { this.lost(s); return; }
+      if (!road || s.at === null) { this.lost(s); if (s.google) this.strip(s); return; }
       const [x, y, h] = road.line.pose(s.at - road.from), car = { x, y, h }, sin = Math.sin(car.h), cos = Math.cos(car.h);
       const to = (p) => { const dx = p[0] - car.x, dy = p[1] - car.y; return [cx + (dx * cos - dy * sin) * scale, cy - (dx * sin + dy * cos) * scale]; };
       const line = (pts, w, color) => { g.strokeStyle = color; g.lineWidth = w; g.lineCap = g.lineJoin = 'round'; g.beginPath(); pts.forEach((p, i) => { const q = to(p); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.stroke(); };
@@ -88,19 +88,27 @@
       road.sides.forEach((r) => line(r, 5, F));
       const i = Math.floor((s.at - road.from) / 5);
       line(road.pts.slice(Math.max(0, i - 40), i + 1), 7, F);
-      line(road.pts.slice(i, i + 180), road.routed ? 12 : 7, road.routed ? Y : D);
+      line(road.pts.slice(i, i + 180), road.routed || road.guided ? 12 : 7, road.routed || road.guided ? Y : D);
       if (road.routed && road.ends && i + 180 >= road.pts.length) { const q = to(road.pts[road.pts.length - 1]); g.fillStyle = W; g.beginPath(); g.arc(q[0], q[1], 11, 0, TAU); g.fill(); }
       g.restore();
       g.fillStyle = W; g.beginPath(); g.moveTo(cx, cy - 22); g.lineTo(cx + 17, cy + 18); g.lineTo(cx, cy + 8); g.lineTo(cx - 17, cy + 18); g.closePath(); g.fill();
-      if (!road.routed) { this.text(s.offRoute ? 'Off the route' : 'No route set', 785, 420, 28, D, 'right', 600); return; }
-      if (s.turn) {
+      if (!road.routed && !s.google) { this.text(s.offRoute ? 'Off the route' : 'No route set', 785, 420, 28, D, 'right', 600); return; }
+      this.strip(s);
+    }
+    /** the next turn along the top, what's left at the bottom */
+    strip(s) {
+      const g = this.g, T = s.turn;
+      if (T) {
         g.fillStyle = '#000'; g.fillRect(285, 34, 500, 82);
-        root.NavIcon.draw(g, 290, 42, 68, s.turn.step, Y);
-        this.text(km(s.turn.dist), 372, 96, 62, W);
-        this.fit(s.turn.name || '', 785, 94, 40, 250, D, 'right');
+        if (T.step) root.NavIcon.draw(g, 290, 42, 68, T.step, Y);
+        else if (T.icon && this.icon && this.icon.id === T.icon) g.drawImage(this.icon.img, 290, 42, 68, 68);      // Google's own arrow
+        const has = typeof T.dist === 'number';
+        if (has) this.text(km(T.dist), 372, 96, 62, W);
+        this.fit(T.name || '', 785, 94, 40, has ? 250 : 405, D, 'right');
       }
-      this.text(km(s.left), 785, 384, 40, W, 'right');
-      if (s.eta) this.text('arrive ' + new Date(s.eta).toTimeString().slice(0, 5), 785, 418, 28, D, 'right', 600);
+      if (typeof s.left === 'number') this.text(km(s.left), 785, 384, 40, W, 'right');
+      const eta = s.eta ? new Date(s.eta).toTimeString().slice(0, 5) : s.etaText;
+      if (eta) this.text('arrive ' + eta, 785, 418, 28, D, 'right', 600);
     }
 
     /** nothing known about the road: say why */
