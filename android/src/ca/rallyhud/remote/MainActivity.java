@@ -43,6 +43,7 @@ public class MainActivity extends Activity {
             pages[i] = button(col, HudClient.NAMES[i], new View.OnClickListener() { @Override public void onClick(View v) { go(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.setPage(o, id); } }); } });
         }
         button(col, "Routes and settings", new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, PageActivity.class)); } });
+        button(col, "Trips", new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, PageActivity.class).putExtra("page", "/trips")); } });
         text(col, "Bluetooth", 20, Color.WHITE);
         bt = button(col, "", new View.OnClickListener() { @Override public void onClick(View v) {
             if (!hud0().bluetooth.allowed()) requestPermissions(new String[] { "android.permission.BLUETOOTH_CONNECT" }, 2);

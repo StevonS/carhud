@@ -10,6 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
+const zlib = require('zlib');
 const { spawn, execFile } = require('child_process');
 
 const config = require('./config');
@@ -20,6 +21,7 @@ const { Atlas } = require('./atlas');
 const { query: roadQuery, fromOverpass } = require('./roads');
 const { haversine } = require('./phone/nav');
 const { Saved } = require('./saved');
+const { Trips } = require('./trips');
 const { Elm327 } = require('./obd/elm327');
 const { Derive } = require('./obd/derive');
 const https = require('https');
@@ -131,6 +133,16 @@ const rally = new Rally({ dataDir: DATA_DIR, phone });
 const voice = new Voice();
 const atlas = new Atlas(cfg, obd);
 const savedRoutes = new Saved(path.join(DATA_DIR, 'routes'));
+/* every drive is recorded: only what the car and the phone really say, never the demo or a pretend drive */
+const trips = cfg.on('TRIP_RECORD') ? new Trips(path.join(DATA_DIR, 'trips'), { log, version: VERSION }) : null;
+if (trips) trips.ready.then(() => setInterval(() => {
+    const now = Date.now(), fresh = {}, live = obd.state === 'live';
+    if (live) Object.keys(obd.values).forEach((k) => { if (now - (obd.stamps[k] || 0) < 20000) fresh[k] = obd.values[k]; });
+    const g = phone.gpsFresh() && !phone.gps.sim ? phone.gps : null;
+    trips.tick({ live, obd: fresh, hud: live ? obdHud : {}, gps: g, gLong: phone.gLong, gLat: phone.gLat });
+}, 100));
+const tripId = (req) => new URL(req.url, 'http://x').searchParams.get('id') || '';
+const tripApi = (f) => async (req, res) => { if (!trips) return json(res, 400, { error: 'recording is off (TRIP_RECORD=0)' }); try { await f(req, res); } catch (e) { json(res, 400, { error: e.message }); } };
 /** a screen that can't keep up skips frames, so it never falls behind */
 function toDisplays(m, always) {
     const s = JSON.stringify(m);
@@ -166,7 +178,7 @@ function speak(say) {
     phones.forEach((c) => c.send({ t: 'call', say, voice: rally.set.voiceId, volume: rally.set.voiceVolume }));
     if (!phones.length) voice.say(rally.set.voiceId, say, rally.set.voiceVolume);
 }
-rally.on('call', speak);
+rally.on('call', (say) => { if (trips && state.source !== 'demo') trips.called(); speak(say); });
 voice.on('log', log);
 atlas.on('log', log);
 atlas.on('change', () => broadcast(Object.assign({ t: 'atlas' }, atlas.state())));
@@ -299,6 +311,11 @@ function sendFile(req, res, file, cache) {
 }
 
 function json(res, code, obj) { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); }
+/** the same, zipped: over Bluetooth that's the difference between one second and four */
+function packed(req, res, obj) {
+    if (!/gzip/.test(req.headers['accept-encoding'] || '')) return json(res, 200, obj);
+    zlib.gzip(JSON.stringify(obj), (e, b) => { if (e) return json(res, 200, obj); res.writeHead(200, { 'content-type': 'application/json', 'content-encoding': 'gzip', 'cache-control': 'no-store' }); res.end(b); });
+}
 function body(req) {
     return new Promise((resolve) => {
         let s = '';
@@ -438,6 +455,15 @@ const routes = {
     'POST /api/rally/demo': async (req, res) => { const b = await body(req); if (b.hot !== undefined) rally.demo.hot = !!b.hot; if (b.heat !== undefined) rally.demo.heat = !!b.heat; json(res, 200, { hot: rally.demo.hot, heat: rally.demo.heat }); },
     /* roads around the car, downloaded by the phone, for notes without a route */
     'POST /api/phone/roads': async (req, res) => { const b = await body(req); try { const n = rally.setRoads(b.elements ? fromOverpass(b) : b.roads); roadsAt = phone.gps && [phone.gps.lon, phone.gps.lat]; log('info', 'map: ' + n + ' roads around the car'); json(res, 200, { roads: n }); } catch (e) { json(res, 400, { error: e.message }); } },
+    /* recorded trips */
+    'GET /api/trips': tripApi(async (req, res) => { await trips.ready; packed(req, res, trips.list()); }),
+    'GET /api/trips/get': tripApi(async (req, res) => packed(req, res, await trips.get(tripId(req)))),
+    'GET /api/trips/csv': tripApi(async (req, res) => { const b = await trips.csv(tripId(req)); res.writeHead(200, { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="trip-' + tripId(req) + '.csv"' }); res.end(b); }),
+    'GET /api/trips/gpx': tripApi(async (req, res) => { const b = await trips.gpx(tripId(req)); res.writeHead(200, { 'content-type': 'application/gpx+xml', 'content-disposition': 'attachment; filename="trip-' + tripId(req) + '.gpx"' }); res.end(b); }),
+    'POST /api/trips/rename': tripApi(async (req, res) => { const b = await body(req); trips.rename(b.id, b.name); json(res, 200, {}); }),
+    'POST /api/trips/delete': tripApi(async (req, res) => { const b = await body(req); trips.remove(b.id); json(res, 200, {}); }),
+    'POST /api/trips/end': tripApi(async (req, res) => json(res, 200, { saved: !!(await trips.end()) })),
+    'POST /api/trips/clock': tripApi(async (req, res) => { const b = await body(req); trips.clock(b.time); json(res, 200, {}); }),
     /* saved routes */
     'GET /api/routes': (req, res) => json(res, 200, savedRoutes.list()),
     'POST /api/routes/save': async (req, res) => { const b = await body(req); try { json(res, 200, savedRoutes.save(b.name, b.route || phone.nav.route)); } catch (e) { json(res, 400, { error: e.message }); } },
@@ -473,7 +499,7 @@ const routes = {
         const b = await body(req), ok = phone.fix(b);
         if (!ok || !b.app) return json(res, ok ? 200 : 400, {});
         // the Android app: it goes before the phone page, and it's told when to download the roads around the car
-        if (Date.now() - appGpsAt > 5000) log('info', 'location: from the Android app'); appGpsAt = Date.now();
+        if (Date.now() - appGpsAt > 5000) log('info', 'location: from the Android app'); appGpsAt = Date.now(); if (trips && b.time) trips.clock(b.time);
         const far = !roadsAt || haversine(roadsAt, [phone.gps.lon, phone.gps.lat]) > 1500, ask = far && Date.now() - roadsAsked > 30000;
         if (ask) roadsAsked = Date.now();
         json(res, 200, ask ? { url: cfg.PHONE_ROADS_URL, data: roadQuery(phone.gps.lat, phone.gps.lon) } : {});
@@ -625,6 +651,7 @@ const handler = async (req, res) => {
         if (url === '/') return sendFile(req, res, path.join(ROOT, 'web', 'index.html'));
         if (url === '/hud') return sendFile(req, res, path.join(ROOT, 'web', 'hud.html'));
         if (url === '/screen') return sendFile(req, res, path.join(ROOT, 'web', 'screen.html'));
+        if (url === '/trips') return sendFile(req, res, path.join(ROOT, 'web', 'trips.html'));
         if (url === '/debug') return sendFile(req, res, path.join(ROOT, 'web', 'debug.html'));
         if (url === '/lcd-calibrate') return sendFile(req, res, path.join(ROOT, 'web', 'lcd-calibrate.html'));
         if (url === '/display') return sendFile(req, res, path.join(ROOT, 'web', 'display.html'));
@@ -723,6 +750,7 @@ server.on('error', (e) => { log('error', 'http server: ' + e.message); process.e
 
 async function shutdown() {
     log('info', 'stopping');
+    if (trips) trips.stop();
     obd.stop();
     phone.stop();
     await rally.stop();

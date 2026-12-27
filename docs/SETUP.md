@@ -337,6 +337,20 @@ If the voice is too quiet: **Co-driver → Volume** on the phone page goes to 15
 
 To update it, install the new file over the old one; if Android refuses, uninstall the old one first (it keeps no data). Its code and build script are in `android/`.
 
+### Trips
+
+Every drive records itself. It starts with the engine and ends two minutes after it stops, or when the Pi loses power. Open **Trips** in the RallyHUD app, or `http://carhud.local/trips` on a computer.
+
+- The OBD cable gives the engine's readings, speed and fuel. The phone's **Share location** gives the map, height and cornering. Either works without the other.
+- Which readings there are depends on the car. Fuel is estimated from the air flow if the car doesn't report it.
+- Drives under 300 m aren't kept. The demo and test drives are never recorded.
+- The files are in `~/.carhud/trips` on the Pi, and go nowhere else unless you save or copy them. They hold where you've been, and anyone on the Pi's Wi-Fi or your home network can open the page. An hour takes well under 1 MB. Recording pauses when the card has less than 300 MB free; nothing is deleted by itself.
+- `TRIP_RECORD=0` in `/etc/carhud.conf` turns recording off.
+
+### Speed differs from the speedometer
+
+Speedometers read slightly high by design. In **Routes and settings → Match my speedometer**, pick the change that makes the HUD agree at a steady speed: if the car shows 102 when the HUD shows 100, choose +2%. Have a passenger do it. The HUD then repeats the speedometer, not a more exact speed.
+
 ### Google Maps directions on the HUD (Android)
 
 Google gives other apps no access to its live route, so the RallyHUD app reads the next turn from Google Maps' navigation notification and sends it to the Pi.

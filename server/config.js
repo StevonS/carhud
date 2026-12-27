@@ -25,6 +25,7 @@ const DEFAULTS = {
     MEDIA_DIR: path.join(HOME, 'Music'),
     DESK_HOME: '',             // a desk app to open at start instead of the launcher, e.g. gauges
     CARPLAY_URL: '',
+    TRIP_RECORD: '1',          // record every drive (the Trips page); 0: don't
     OBD_ENABLE: '1',
     OBD_DEVICE: 'auto',
     OBD_BAUD: 'auto',

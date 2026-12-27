@@ -132,7 +132,7 @@ class Phone extends EventEmitter {
                 }
             }
         }
-        this.gps = { lat, lon, speed, heading, accuracy: Number(f.accuracy) || null, at: now, sim: !!f.sim };
+        this.gps = { lat, lon, speed, heading, accuracy: Number(f.accuracy) || null, alt: typeof f.alt === 'number' && isFinite(f.alt) ? f.alt : null, at: now, sim: !!f.sim };
         if (this.nav.route) {
             const pr = this.nav.update({ lat, lon, speed: speed || 0, accuracy: this.gps.accuracy });
             if (pr && pr.arrived && !this.arrivedSaid) { this.arrivedSaid = true; this.log('info', 'navigation: arrived at ' + (this.nav.route.dest && this.nav.route.dest.name)); }

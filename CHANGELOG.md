@@ -1,5 +1,10 @@
 # Changelog
 
+## RallyHUD 1.9.0
+- **Trips**: every drive is recorded by itself, once a second: all the readings the car gives, plus position, height and G-force from the phone. The Trips page (in the app, or `/trips`) has totals, a map coloured by speed, boost and more, linked graphs, a table, and CSV and GPX files. Pulling the key loses a few seconds at most. `TRIP_RECORD=0` turns it off.
+- **Match my speedometer** (phone page): shows the speed up to 8% higher or 3% lower, to agree with the car's dial. Distances, pace notes and trips keep the real figure.
+- The Android app (4.2) has a Trips button, sends the time and the height, and saves trip files to the phone's Downloads.
+
 ## RallyHUD 1.8.0
 - Fixed: the Bluetooth connection cut out during map downloads. The download filled the phone's Bluetooth queue, a position behind it took over 5 seconds, and the app hung up on a working line. Downloads now go in small steps, and only 20 seconds without any sign of life ends a connection.
 - Fixed: after a drop the app often never came back. The phone fell asleep with the screen off, and the retries with it. The app (4.1) now stays awake during a drive, retries at least every 10 seconds, and gives up on an attempt that hangs.

@@ -34,11 +34,12 @@ class Rally extends EventEmitter {
             { key: 'voiceVolume', label: 'Voice volume', type: 'number', unit: '%', steps: [20, 40, 60, 80, 100, 125, 150] },
             { key: 'timing', label: 'Calls come', type: 'choice', options: [['early', 'Early'], ['normal', 'Normal'], ['late', 'Late']] },
             { key: 'gearbox', label: 'Gearbox', type: 'choice', options: [['cvt', 'CVT (no gear shown)'], ['manual', 'Manual']] },
+            { key: 'speedTrim', label: 'Match my speedometer', type: 'number', unit: '%', steps: [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8] },
             { key: 'redline', label: 'Redline', type: 'number', unit: 'rpm', steps: [5500, 5800, 6000, 6200, 6500, 6800, 7000, 7500, 8000] },
             { key: 'coolantMax', label: 'Coolant warning', type: 'number', unit: '°C', steps: [100, 104, 108, 112, 116, 120] },
             { key: 'oilMax', label: 'Oil warning', type: 'number', unit: '°C', steps: [115, 120, 125, 130, 135, 140, 145] },
         ];
-        this.set = { page: 'codriver', voice: true, voiceId: 'ross', voiceVolume: 100, timing: 'normal', gearbox: 'cvt', redline: 6000, coolantMax: 112, oilMax: 135 };
+        this.set = { page: 'codriver', voice: true, voiceId: 'ross', voiceVolume: 100, timing: 'normal', gearbox: 'cvt', speedTrim: 0, redline: 6000, coolantMax: 112, oilMax: 135 };
         try { const s = JSON.parse(fs.readFileSync(this.file, 'utf8')); Object.keys(this.set).forEach((k) => { if (this._valid(k, s[k])) this.set[k] = s[k]; }); } catch (e) { /* first run */ }
         this.settings = { schema: this.schema, values: this.set };
         this.state = 'stopped'; this.status = '';
@@ -171,7 +172,8 @@ class Rally extends EventEmitter {
     frame(at) {
         const v = this.values, r = (x, d) => (typeof x === 'number' && isFinite(x) ? Math.round(x * 10 ** d) / 10 ** d : null), T = this.trip;
         const f = { t: 'rally', page: this.set.page, gearbox: this.set.gearbox, redline: this.set.redline, coolantMax: this.set.coolantMax, oilMax: this.set.oilMax,
-            speed: r(v.speed, 1), rpm: r(v.rpm, 0), gear: v.gear || 0, boost: r(v.boost, 2), coolant: r(v.coolant, 0), oil: r(v.oil, 0), iat: r(v.iat, 0), gLong: r(v.gLong, 2), gLat: r(v.gLat, 2),
+            // shown as the car's own speedometer reads it; everything that counts (distance, notes, trips) uses the real figure
+            speed: r(v.speed * (1 + this.set.speedTrim / 100), 1), rpm: r(v.rpm, 0), gear: v.gear || 0, boost: r(v.boost, 2), coolant: r(v.coolant, 0), oil: r(v.oil, 0), iat: r(v.iat, 0), gLong: r(v.gLong, 2), gLat: r(v.gLat, 2),
             at: r(at, 1), seconds: r(T.seconds, 1), driven: Math.round(T.driven), splits: T.splits.slice(-3), splitCount: T.splits.length, gps: this.phone.gpsFresh() };
         if (this.mode === 'demo' && !this.gmaps.active()) {
             const j = this.demo.road.junctions[0], left = Math.max(0, this.demo.road.length - at);

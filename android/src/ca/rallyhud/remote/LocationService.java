@@ -102,7 +102,7 @@ public class LocationService extends Service implements LocationListener {
 
     @Override public void onLocationChanged(Location l) {
         if (!near || System.currentTimeMillis() - l.getTime() > 10000 && l.getElapsedRealtimeNanos() < android.os.SystemClock.elapsedRealtimeNanos() - 3000000000L) return;       // an old fix caught up late
-        String j = String.format(Locale.US, "{\"app\":true,\"lat\":%.7f,\"lon\":%.7f,\"accuracy\":%.1f,\"speed\":%s,\"heading\":%s}", l.getLatitude(), l.getLongitude(), l.getAccuracy(),
+        String j = String.format(Locale.US, "{\"app\":true,\"time\":%d,\"alt\":%s,\"lat\":%.7f,\"lon\":%.7f,\"accuracy\":%.1f,\"speed\":%s,\"heading\":%s}", System.currentTimeMillis(), l.hasAltitude() ? String.format(Locale.US, "%.1f", l.getAltitude()) : "null", l.getLatitude(), l.getLongitude(), l.getAccuracy(),
             l.hasSpeed() ? String.format(Locale.US, "%.2f", l.getSpeed()) : "null", l.hasBearing() ? String.format(Locale.US, "%.1f", l.getBearing()) : "null");
         Hud hud = Hud.get(this);
         try {

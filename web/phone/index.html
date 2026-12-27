@@ -62,6 +62,8 @@
 <section class="card">
   <h2>HUD page</h2>
   <div class="pages" id="pages"></div>
+  <label class="fld">Match my speedometer <select id="speedTrim"></select></label>
+  <div class="note">Speedometers read a little high. If yours shows 102 when the HUD shows 100, choose +2%.</div>
   <div class="row2" style="margin-top:8px"><button id="prev">◀ Previous</button><button id="next">Next ▶</button></div>
   <a id="apk" class="hidden" href="/phone/rallyhud-remote.apk" style="display:block;margin-top:10px;color:var(--accent)">Get the Android app: location with the screen off, a louder voice, page buttons on the car's screen</a>
 </section>
@@ -99,6 +101,11 @@
     <div class="results" id="results"></div>
     <div class="note" id="navNote"></div>
   </div>
+</section>
+
+<section class="card">
+  <h2>Trips</h2>
+  <a href="/trips" style="display:contents"><button class="wide">See your recorded trips</button></a>
 </section>
 
 <section class="card">
@@ -199,9 +206,9 @@
     of('page').options.forEach(([id, n]) => $('#pages').append(h('button', { class: v.page === id ? 'on' : '', onclick: () => api('/api/rally/page', { page: id }) }, n)));
     $('#voiceOn').textContent = v.voice ? 'Voice on' : 'Voice off'; $('#voiceOn').classList.toggle('primary', v.voice);
     $('#voiceOn').onclick = () => setting('voice', !v.voice);
-    ['voiceId', 'voiceVolume', 'timing'].forEach((k) => {
+    ['voiceId', 'voiceVolume', 'timing', 'speedTrim'].forEach((k) => {
       const s = of(k), box = $('#' + k); box.innerHTML = '';
-      (s.options || s.steps.map((x) => [x, x + '%'])).forEach(([id, n]) => { const o = h('option', { value: id }, n); o.selected = v[k] === id; box.append(o); });
+      (s.options || s.steps.map((x) => [x, k === 'speedTrim' ? (x > 0 ? '+' + x + '%' : x ? '−' + -x + '%' : 'No change') : x + '%'])).forEach(([id, n]) => { const o = h('option', { value: id }, n); o.selected = v[k] === id; box.append(o); });
       box.onchange = () => setting(k, s.steps ? Number(box.value) : box.value);
     });
   }
