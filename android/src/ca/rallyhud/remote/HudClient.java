@@ -58,7 +58,7 @@ public class HudClient {
     public void roads(Opener o, String json) throws IOException { call(o, "POST", "/api/phone/roads", json); }
 
     /** Google Maps' notification, already as JSON; null = it stopped navigating */
-    public void maps(Opener o, String json) throws IOException { call(o, "POST", "/api/phone/gmaps", json == null ? "{\"end\":true}" : json); }
+    public String maps(Opener o, String json) throws IOException { return call(o, "POST", "/api/phone/gmaps", json == null ? "{\"end\":true}" : json); }
 
     /** one spoken call: 16-bit mono sound */
     public interface Ear { void hear(boolean urgent, int rate, byte[] pcm); void open(); }

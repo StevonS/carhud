@@ -44,6 +44,7 @@
       this.shift(s);
       this.speed(s, care);
       this[this.page](s, next, dist, care);
+      if (this.page !== 'map') this.ribbon(s);
       if (s.about) this.text(s.about, 34, 458, 26, D, 'left', 600);
       this.alerts(s, next, care);
     }
@@ -76,6 +77,17 @@
       if (!msg) return;
       g.fillStyle = R; g.fillRect(0, 432, 800, 48);
       this.text(msg, 400, 468, 38, '#000', 'center');
+    }
+
+    /** the next turn along the bottom of every other page: quiet when it's far off, bright when it's close */
+    ribbon(s) {
+      const g = this.g, T = s.turn; if (!T || s.offRoute || s.arrived) return;
+      const has = typeof T.dist === 'number', near = has && T.dist < Math.max(250, s.speed / 3.6 * 15), night = this.page === 'night';
+      const c = night ? '#ffb52e' : near ? Y : D, x = 290, y = 420;
+      if (T.step) root.NavIcon.draw(g, x, y, 50, T.step, c);
+      else if (T.icon && this.icon && this.icon.id === T.icon) { g.globalAlpha = near || night ? 1 : 0.6; g.drawImage(this.icon.img, x, y, 50, 50); g.globalAlpha = 1; }
+      const w = has ? this.text(km(T.dist), x + 62, y + 43, 48, night ? c : near ? W : D) + 18 : 0;
+      this.fit(T.name || '', 785, y + 41, 36, 420 - w, c, 'right');
     }
 
     /* ---------- pages ---------- */

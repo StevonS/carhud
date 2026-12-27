@@ -1,10 +1,8 @@
 package ca.rallyhud.remote;
 
 import android.app.Activity;
-import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Color;
-import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
@@ -19,7 +17,14 @@ public class MainActivity extends Activity {
     private Button speak, maps, where, bt;
     private boolean wasUp;
     private Hud hud0() { return Hud.get(this); }
-    private TextView whereNote, version;
+    private TextView whereNote, version, heard;
+    private boolean mapsAllowed() { String l = android.provider.Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners"); return l != null && l.contains(getPackageName() + "/"); }
+    private String mapsReport() {
+        if (!mapsAllowed()) return "Not allowed yet.";
+        if (!MapsListener.listening) return "Allowed, but Android hasn't started it. Switch RallyHUD off and on again in that list.";
+        if (MapsListener.at == 0) return "Listening. Google Maps hasn't shown any directions yet: start navigating, then look here.";
+        return (System.currentTimeMillis() - MapsListener.at) / 1000 + " seconds ago Google Maps said: " + MapsListener.heard + "\nThe HUD read: " + (MapsListener.read.length() > 0 ? MapsListener.read : "nothing (not sent)");
+    }
     private String mine() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (android.content.pm.PackageManager.NameNotFoundException e) { return "?"; } }
     private final android.os.Handler ui = new android.os.Handler();
     private final Runnable tick = new Runnable() { @Override public void run() { labels(); ui.postDelayed(this, 1500); } };
@@ -36,9 +41,7 @@ public class MainActivity extends Activity {
             final String id = HudClient.PAGES[i];
             pages[i] = button(col, HudClient.NAMES[i], new View.OnClickListener() { @Override public void onClick(View v) { go(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.setPage(o, id); } }); } });
         }
-        button(col, "Open the phone page (routes and settings, needs the CarHUD Wi-Fi)", new View.OnClickListener() { @Override public void onClick(View v) {
-            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://10.42.0.1:8443/phone/"))); } catch (ActivityNotFoundException e) { status.setText("No browser on this phone."); }
-        } });
+        button(col, "Routes and settings", new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, PageActivity.class)); } });
         text(col, "Bluetooth", 20, Color.WHITE);
         bt = button(col, "", new View.OnClickListener() { @Override public void onClick(View v) {
             if (!hud0().bluetooth.allowed()) requestPermissions(new String[] { "android.permission.BLUETOOTH_CONNECT" }, 2);
@@ -56,6 +59,11 @@ public class MainActivity extends Activity {
         text(col, "Google Maps directions", 20, Color.WHITE);
         maps = button(col, "", new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); } });
         text(col, "Start navigating in Google Maps as usual and the next turn shows on the HUD. RallyHUD needs notification access for this. It only looks at Google Maps' notification and sends it only to the Pi.\n\nIf the switch is greyed out: phone Settings, Apps, RallyHUD, three dots, Allow restricted settings. Then try again.", 16, 0xFFC5CDD4);
+        heard = text(col, "", 14, 0xFFC5CDD4);
+        button(col, "Copy what Google Maps said", new View.OnClickListener() { @Override public void onClick(View v) {
+            ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("RallyHUD", "App " + mine() + ", HUD " + hud0().client.hudVersion + ", Android " + android.os.Build.VERSION.RELEASE + "\n" + mapsReport()));
+            ((Button) v).setText("Copied");
+        } });
         text(col, "Put it on the car's screen", 20, Color.WHITE);
         text(col, "1. Phone Settings: search for Android Auto and open it.\n2. At the bottom, tap Version, then keep tapping the version line until it offers developer settings. Accept.\n3. Tap the three dots at the top, then Developer settings, and turn on Unknown sources.\n4. In Customize launcher, make sure RallyHUD is ticked.\n5. Disconnect the phone from the car and connect it again. RallyHUD is among the car's apps.", 16, 0xFFC5CDD4);
         ScrollView s = new ScrollView(this); s.setBackgroundColor(0xFF14202B); s.addView(col); setContentView(s);
@@ -82,10 +90,13 @@ public class MainActivity extends Activity {
         if (LocationService.status.length() > 0) whereNote.setText(LocationService.status);
         else whereNote.setText("Works with the screen off. Turn it on once: it waits quietly and only uses GPS while the phone can reach the HUD.");
         speak.setText(Hud.get(this).voice.on() ? "● Calls play through this app" : "Calls don't play through this app");
-        String l = android.provider.Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
-        maps.setText(l != null && l.contains(getPackageName() + "/") ? "● Google Maps directions are allowed" : "Allow Google Maps directions");
+        heard.setText(mapsReport());
+        maps.setText(mapsAllowed() ? "● Google Maps directions are allowed" : "Allow Google Maps directions");
     }
-    @Override protected void onResume() { super.onResume(); if (LocationService.wanted(this) && allowed()) LocationService.start(this); hud0().bluetooth.hurry(); tick.run(); look(); }
+    @Override protected void onResume() { super.onResume(); if (LocationService.wanted(this) && allowed()) LocationService.start(this); hud0().bluetooth.hurry();
+        // after an update Android sometimes forgets to start the listener again: ask
+        if (mapsAllowed() && !MapsListener.listening) try { android.service.notification.NotificationListenerService.class.getMethod("requestRebind", android.content.ComponentName.class).invoke(null, new android.content.ComponentName(this, MapsListener.class)); } catch (Exception e) { /* the note says what to do */ }
+        tick.run(); look(); }
     private void look() { go(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.refresh(o); } }); }
 
     private void go(Hud.Job job) {

@@ -1,5 +1,11 @@
 # Changelog
 
+## RallyHUD 1.7.0
+- Google Maps' directions show along the bottom of every page, not only on Map. They also show while the HUD runs the demo.
+- Fixed: a route left running in RallyHUD hid Google Maps' directions. Whichever was started last now shows.
+- The Android app (4.0) accepts more kinds of Google Maps notification, and shows what Google Maps last said and what the HUD read from it, with a copy button.
+- The app's **Routes and settings** opens the phone page over Bluetooth: no Wi-Fi. Commands that change the Pi itself stay blocked there, as they are over Wi-Fi.
+
 ## RallyHUD 1.6.2
 - Fixed: a hotspot password shorter than 8 characters (or longer than 63) stopped the whole update with "psk: property is invalid". The update now says what's wrong, skips the hotspot and carries on. Quotes and stray spaces around settings are ignored.
 - `carhud update` finishes an update that stopped half way, instead of saying "Already up to date".

@@ -101,6 +101,13 @@ ok('saved routes: save, list, reverse, delete, no escapes', () => {
     ['../x', 'a/b', ''].forEach((x) => assert.throws(() => s.load(x))); assert.throws(() => s.save('x', { coords: [[1, 2]] }));
     s.remove(r.id); assert.strictEqual(s.list().length, 0);
 });
+ok('Google Maps or our own route: the one started last shows', () => {
+    const { Rally } = require('../server/rally'), g = Rally.prototype.google, gm = new GoogleMaps(), T = Date.now();
+    const r = { gmaps: gm, phone: { nav: { route: null } }, routeAt: 0 };
+    assert(!g.call(r)); gm.update({ title: '300 m', text: 'Turn right onto King St' }, T - 5000); assert(g.call(r));
+    r.phone.nav.route = {}; r.routeAt = T - 9000; assert(g.call(r));                     // a leftover route
+    r.routeAt = T - 1000; gm.update({ title: '250 m', text: 'Turn right onto King St' }, T); assert(!g.call(r));   // ours, started during Google's
+});
 ok('Atlas: refuses while moving, hands the adapter over and back', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-')); let log = [];
     const cfg = { ATLAS_DIR: dir, ATLAS_CMD: '', ATLAS_LOW_MEMORY: '1', on: (x) => x !== 'none' }, obd = { stop: () => log.push('stop'), start: () => log.push('start') };

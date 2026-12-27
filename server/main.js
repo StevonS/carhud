@@ -489,7 +489,8 @@ const routes = {
         const icon = g.icon && g.icon.id;
         if (g.update(b)) log('info', 'google maps: directions started');
         if (g.icon && g.icon.id !== icon) toDisplays(Object.assign({ t: 'navicon' }, g.icon), true);
-        json(res, 200, { read: g.turn() });
+        const t = g.turn();
+        json(res, 200, { read: t, says: [t.dist === null ? '' : Math.round(t.dist) + ' m', t.step ? (t.step.type + ' ' + (t.step.modifier || '')).trim() : t.icon ? 'arrow picture' : '', t.name].filter(Boolean).join(', ') || 'nothing it understands' });
     },
     'GET /api/phone/gmaps': (req, res) => json(res, 200, { active: rally.gmaps.active(), raw: rally.gmaps.raw, turn: rally.gmaps.turn(), left: rally.gmaps.left() }),
     'POST /api/phone/route/clear': (req, res) => { phone.clearRoute(); broadcast(routeMsg(), (c) => c.wantsData); json(res, 200, {}); },

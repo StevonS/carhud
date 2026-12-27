@@ -70,6 +70,7 @@ class GoogleMaps {
         if (typeof n.icon === 'string' && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(n.icon) && n.icon.length < 20000) { if (!this.icon || this.icon.src !== n.icon) this.icon = { id: (this.icon ? this.icon.id : 0) + 1, src: n.icon }; }
         else this.icon = null;
         if (old && old.key === key) { old.seen = t; return false; }
+        if (!old) this.began = t;
         this.now = Object.assign(p, { key, seen: t, driven: 0, icon: this.icon ? this.icon.id : null });
         return !old;
     }

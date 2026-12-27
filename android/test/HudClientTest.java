@@ -19,8 +19,15 @@ public class HudClientTest {
         check(took[0] > 0 && worst < 1000, "Bluetooth: a " + big.length() / 1000 + " KB map (" + (sent[0] - before) / 1000 + " KB zipped) in " + took[0] + " ms; positions meanwhile took at most " + worst + " ms (" + n + ")");
         s.close(); Thread.sleep(300); check(!c.tunnel.alive(), "Bluetooth: notices a lost line"); try { c.refresh(no); check(false, "x"); } catch (java.io.IOException e) { check(true, "Bluetooth: and falls back to Wi-Fi"); }
     }
+    /** java HudClientTest door PORT TUNNELPORT   opens the phone page's door, as PageActivity does, for a browser to try */
+    static void door(int port, int tunnel) throws Exception {
+        final Socket s = new Socket("127.0.0.1", tunnel); final ca.rallyhud.remote.Tunnel t = new ca.rallyhud.remote.Tunnel(s.getInputStream(), s.getOutputStream(), s);
+        ServerSocket d = new ServerSocket(port, 20, InetAddress.getByName("127.0.0.1"));
+        while (true) { final Socket v = d.accept(); new Thread() { public void run() { try { t.pipe(v.getInputStream(), v.getOutputStream(), v); v.close(); } catch (java.io.IOException e) { } } }.start(); }
+    }
     static void check(boolean ok, String what) { if (!ok) throw new RuntimeException("FAILED: " + what); System.out.println("ok  " + what); }
     public static void main(String[] a) throws Exception {
+        if (a[0].equals("door")) { door(Integer.parseInt(a[1]), Integer.parseInt(a[2])); return; }
         HudClient c = new HudClient("127.0.0.1:1", a[0]);
         HudClient.Opener o = new HudClient.Opener() { public HttpURLConnection open(URL u) throws java.io.IOException { return (HttpURLConnection) u.openConnection(Proxy.NO_PROXY); } };
         c.refresh(o); check(!c.page.isEmpty(), "reads the page: " + c.page);

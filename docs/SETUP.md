@@ -310,7 +310,7 @@ Pick a bolt that goes into bare body metal near the fuse box or behind the dash.
 5. In the car, pair the phone with the car's own Bluetooth and accept Android Auto. Turn on **Wireless Android Auto** in the phone's Android Auto settings.
 6. Remove (forget) the CarHUD Wi-Fi on the phone, or turn off its auto-connect: if the phone joins it, wireless Android Auto can't start.
 
-After that nothing needs doing: getting in the car connects both. The phone page (planning a route in RallyHUD, saved routes) still needs the CarHUD Wi-Fi or your home Wi-Fi. Google Maps' directions don't.
+After that nothing needs doing: getting in the car connects both. Planning a route, saved routes and the voice settings are in the app too, under **Routes and settings**: that is the phone page, over Bluetooth. It uses the phone's own internet to search for places.
 
 **With a cable.** Plug the phone into the car's USB port with a cable that carries data, turn off Wireless Android Auto, and join the CarHUD Wi-Fi if you don't use Bluetooth.
 
@@ -339,9 +339,19 @@ Google gives other apps no access to its live route, so the RallyHUD app reads t
 
 1. In the RallyHUD app, tap **Allow Google Maps directions** and switch RallyHUD on. If the switch is greyed out: phone Settings → Apps → RallyHUD → three dots → **Allow restricted settings**, then try again.
 2. Start navigating in Google Maps, on the phone or the car's screen.
-3. The Map page shows the next turn, distance, what's left and the arrival time. With *Share location* on, the Pi also follows Google's turns on its own map (OpenStreetMap), and the co-driver reads the bends along the way.
+3. The Map page shows the next turn, distance, what's left and the arrival time. The other pages show the next turn along the bottom. With *Share location* on, the Pi also follows Google's turns on its own map (OpenStreetMap), and the co-driver reads the bends along the way.
 
-A route or saved route started in RallyHUD goes first: end it to see Google's. If a turn shows wrongly, `http://carhud.local:8078/api/phone/gmaps` shows exactly what Google Maps said; the reading is in `server/gmaps.js`.
+If a route is also running in RallyHUD, the HUD shows whichever was started last.
+
+**No directions on the HUD?** While Google Maps is navigating, open the RallyHUD app and read the lines under **Google Maps**:
+
+| It says | Do this |
+|---|---|
+| Not allowed yet | Step 1 |
+| Allowed, but Android hasn't started it | Switch RallyHUD off and on again in the notification access list |
+| Listening. Google Maps hasn't shown any directions | Check that Google Maps' notifications are on (phone Settings → Apps → Maps → Notifications) |
+| Google Maps said …, the HUD read: nothing | The words weren't understood: tap **Copy what Google Maps said**; the reading is in `server/gmaps.js` |
+| not sent: the HUD can't be reached | The Bluetooth link: see the top of the app |
 
 ---
 

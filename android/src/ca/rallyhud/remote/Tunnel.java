@@ -17,7 +17,9 @@ import java.util.zip.GZIPOutputStream;
 
 /** The HUD's commands over one Bluetooth connection. The other end is server/phone/bt_link.py, which explains the frames. Plain Java, for tests. */
 public class Tunnel {
-    private static final int MORE = 0x8000, PIECE = 8192;
+    private static final int MORE = 0x8000, OPEN = 0x4000, DATA = 0x2000, CLOSE = 0x1000, PIECE = 8192;
+    private static final byte[] NOTHING = new byte[0];
+    private final Map<Integer, LinkedBlockingQueue<byte[]>> pipes = new HashMap<Integer, LinkedBlockingQueue<byte[]>>();
     private static final class Msg { int status; byte[] data; }
     private static final class Wait { final ByteArrayOutputStream parts = new ByteArrayOutputStream(); final LinkedBlockingQueue<Msg> got = new LinkedBlockingQueue<Msg>(); }
 
@@ -38,6 +40,7 @@ public class Tunnel {
         alive = false;
         try { socket.close(); } catch (IOException e) { /* closed */ }
         synchronized (waits) { for (Wait w : waits.values()) w.got.add(new Msg()); waits.clear(); waits.notifyAll(); }
+        synchronized (pipes) { for (LinkedBlockingQueue<byte[]> q : pipes.values()) q.add(NOTHING); pipes.clear(); }
     }
     /** blocks until the connection is gone */
     public void join() throws InterruptedException { synchronized (waits) { while (alive) waits.wait(5000); } }
@@ -46,6 +49,7 @@ public class Tunnel {
         try {
             while (alive) {
                 int id = in.readInt(), f = in.readUnsignedShort(), n = in.readUnsignedShort(); byte[] b = new byte[n]; in.readFully(b);
+                if ((f & (DATA | CLOSE)) != 0) { synchronized (pipes) { LinkedBlockingQueue<byte[]> q = pipes.get(id); if (q != null) q.add((f & DATA) != 0 ? b : NOTHING); } continue; }
                 Wait w; synchronized (waits) { w = waits.get(id); }
                 if (w == null) continue;                                    // an answer nobody waits for any more
                 w.parts.write(b, 0, n);
@@ -59,12 +63,28 @@ public class Tunnel {
         ByteArrayOutputStream z = new ByteArrayOutputStream(); GZIPOutputStream g = new GZIPOutputStream(z); g.write((method + " " + path + "\n" + (body == null ? "" : body)).getBytes("UTF-8")); g.close();
         byte[] d = z.toByteArray(); int id; synchronized (waits) { id = ++ids; waits.put(id, w); }
         for (int at = 0; at < d.length; at += PIECE) {
-            int n = Math.min(PIECE, d.length - at), f = at + n < d.length ? MORE : 0; byte[] b = new byte[8 + n];
+            int n = Math.min(PIECE, d.length - at); frame(id, at + n < d.length ? MORE : 0, d, at, n);
+        }
+        return id;
+    }
+    private void frame(int id, int f, byte[] d, int at, int n) throws IOException {
+            byte[] b = new byte[8 + n];
             b[0] = (byte) (id >> 24); b[1] = (byte) (id >> 16); b[2] = (byte) (id >> 8); b[3] = (byte) id; b[4] = (byte) (f >> 8); b[5] = (byte) f; b[6] = (byte) (n >> 8); b[7] = (byte) n;
             System.arraycopy(d, at, b, 8, n);
             turn.lock(); try { if (!alive) throw new IOException("Bluetooth closed"); out.write(b); out.flush(); } catch (IOException e) { close(); throw e; } finally { turn.unlock(); }
-        }
-        return id;
+    }
+    /** joins a connection on this phone to the HUD's web server, until either side ends it */
+    public void pipe(final InputStream from, final OutputStream to, final Closeable end) throws IOException {
+        final LinkedBlockingQueue<byte[]> q = new LinkedBlockingQueue<byte[]>(); final int id; synchronized (waits) { id = ++ids; }
+        synchronized (pipes) { if (!alive) throw new IOException("Bluetooth closed"); pipes.put(id, q); }
+        frame(id, OPEN, NOTHING, 0, 0);
+        Thread t = new Thread("page") { @Override public void run() {
+            try { while (true) { byte[] b = q.take(); if (b.length == 0) break; to.write(b); to.flush(); } } catch (IOException e) { /* the page went */ } catch (InterruptedException e) { /* same */ }
+            try { end.close(); } catch (IOException e) { /* closed */ }
+        } }; t.setDaemon(true); t.start();
+        try { byte[] b = new byte[PIECE]; for (int n; (n = from.read(b)) > 0; ) frame(id, DATA, b, 0, n); } catch (IOException e) { /* closed */ }
+        synchronized (pipes) { pipes.remove(id); } q.add(NOTHING);
+        frame(id, CLOSE, NOTHING, 0, 0);
     }
     private void forget(int id) { synchronized (waits) { waits.remove(id); } }
 

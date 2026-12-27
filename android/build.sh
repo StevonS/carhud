@@ -7,9 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 JAR=$(ls /usr/lib/android-sdk/platforms/android-*/android.jar | head -1); OUT=$(mktemp -d); APK=../web/phone/rallyhud-remote.apk
 aapt package -f -m -J "$OUT" -M AndroidManifest.xml -S res -I "$JAR" -0 arsc -F "$OUT/a.apk"
-rm -f "$APK"
-mkdir "$OUT/c"; javac -nowarn -source 8 -target 8 -bootclasspath "$JAR" -d "$OUT/c" src/ca/rallyhud/remote/*.java "$OUT"/ca/rallyhud/remote/R.java 2>&1 | grep -v '^warning\|^Picked\|^[0-9]* warning' || true
-[ -f "$OUT/c/ca/rallyhud/remote/CarService.class" ]
+mkdir "$OUT/c"; javac -nowarn -source 8 -target 8 -bootclasspath "$JAR" -d "$OUT/c" src/ca/rallyhud/remote/*.java "$OUT"/ca/rallyhud/remote/R.java > "$OUT/log" 2>&1 || { cat "$OUT/log"; exit 1; }
 dalvik-exchange --dex --min-sdk-version=26 --output="$OUT/classes.dex" "$OUT/c"
 (cd "$OUT" && aapt add a.apk classes.dex >/dev/null)
 python3 - "$OUT/a.apk" "$OUT/m.apk" <<'P'

@@ -30,20 +30,26 @@ public class MapsListener extends NotificationListenerService {
     private static final String MAPS = "com.google.android.apps.maps";
     private final Handler ui = new Handler(Looper.getMainLooper());
     private String key, last;
+    /** for the app's screen: is Android letting us listen, what Maps last said, what the HUD made of it */
+    static volatile boolean listening; static volatile String heard = "", read = ""; static volatile long at;
     private final Runnable again = new Runnable() { @Override public void run() { if (last != null) { send(last); ui.postDelayed(this, 15000); } } };
 
     @Override public void onListenerConnected() {
-        Hud.get(this);
+        Hud.get(this); listening = true;
         try { for (StatusBarNotification s : getActiveNotifications()) onNotificationPosted(s); } catch (RuntimeException e) { /* none */ }
     }
-    public void onListenerDisconnected() { stop(); }
+    public void onListenerDisconnected() { listening = false; stop(); }
     @Override public void onNotificationPosted(final StatusBarNotification s) {
         if (!MAPS.equals(s.getPackageName())) return;
         final Notification n = s.getNotification();
-        // the guidance one stays put while you drive; "how was this place?" and the like don't
-        if (!s.isOngoing() || !("navigation".equals(n.category) || n.category == null)) return;
         ui.post(new Runnable() { @Override public void run() {
-            String j; try { j = json(n); } catch (RuntimeException e) { return; }
+            String j; try { j = json(n); } catch (RuntimeException e) { heard = "could not be read: " + e; at = System.currentTimeMillis(); return; }
+            // Google doesn't document it. The directions stay put while you drive ("how was this place?" doesn't), and are marked
+            // as navigation, or are notification number 1, or speak of a distance
+            boolean ours = s.isOngoing() && ("navigation".equals(n.category) || s.getId() == 1 || j.matches("(?s).*\\d\\s?(m|km|ft|mi)\\b.*"));
+            if (!ours && key != null) return;                         // some other Maps message during the drive
+            heard = "number " + s.getId() + ", " + n.category + (s.isOngoing() ? ", ongoing" : ", not ongoing") + (ours ? "" : ", IGNORED") + "\n" + j.replaceAll(",?\"icon\":\"[^\"]*\"", ", with arrow"); at = System.currentTimeMillis();
+            if (!ours) return;
             key = s.getKey(); if (j.equals(last)) return;
             last = j; ui.removeCallbacks(again); again.run();
         } });
@@ -52,7 +58,7 @@ public class MapsListener extends NotificationListenerService {
 
     private void stop() { ui.removeCallbacks(again); if (last != null) { last = null; key = null; send(null); } }
     private void send(final String j) {
-        Hud.get(this).run(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.maps(o, j); } }, new Hud.Done() { @Override public void done(boolean ok) { } });
+        Hud.get(this).run(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { String r = c.maps(o, j); int i = r.indexOf("\"says\":\""); read = j == null ? "" : i < 0 ? "sent" : r.substring(i + 8, r.lastIndexOf('"')); } }, new Hud.Done() { @Override public void done(boolean ok) { if (!ok && j != null) read = "not sent: the HUD can't be reached"; } });
     }
 
     private String json(Notification n) {
@@ -62,6 +68,10 @@ public class MapsListener extends NotificationListenerService {
         for (String[] k : f) b.append(HudClient.quote(k[0])).append(':').append(HudClient.quote(x.getCharSequence(k[1]))).append(',');
         List<String> v = new ArrayList<String>();
         texts(n.bigContentView, v); texts(n.contentView, v);
+        if (v.isEmpty() && x.getCharSequence("android.title") == null && x.getCharSequence("android.text") == null) try {      // no words anywhere: have Android draw it (that adds a clock, so only then)
+            Object r = Notification.Builder.class.getMethod("recoverBuilder", android.content.Context.class, Notification.class).invoke(null, this, n);
+            texts((RemoteViews) r.getClass().getMethod("createBigContentView").invoke(r), v); if (v.isEmpty()) texts((RemoteViews) r.getClass().getMethod("createContentView").invoke(r), v);
+        } catch (Exception e) { /* the plain fields will do */ }
         b.append("\"views\":["); for (int i = 0; i < v.size() && i < 12; i++) b.append(i > 0 ? "," : "").append(HudClient.quote(v.get(i))); b.append(']');
         String p = arrow(n); if (p != null) b.append(",\"icon\":").append(HudClient.quote(p));
         return b.append('}').toString();

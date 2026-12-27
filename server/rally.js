@@ -81,7 +81,7 @@ class Rally extends EventEmitter {
 
     _route() {
         const nav = this.phone.nav;
-        this.route = null; this.caller.reset();
+        this.route = null; this.routeAt = Date.now(); this.caller.reset();
         if (nav.route) {
             const c = nav.route.coords, pts = Pacenotes.fromLonLat(c), line = Pacenotes.line(pts);
             const total = line.length / (nav.total || 1);               // flat metres here, great-circle metres in nav: same road, tiny difference
@@ -97,7 +97,7 @@ class Rally extends EventEmitter {
         this.fixAt = Date.now(); this.gps = g;
         if (g.heading !== null && (g.speed === null || g.speed > 6)) this.heading = g.heading;
         const nav = this.phone.nav, pr = nav.progress;
-        if (this.route && pr && !pr.offRoute) { this.fixPos = (nav.doneExact === undefined ? pr.done : nav.doneExact) * this.route.k; this.free = null; }
+        if (this.route && pr && !pr.offRoute && !this.google()) { this.fixPos = (nav.doneExact === undefined ? pr.done : nav.doneExact) * this.route.k; this.free = null; }
         else {
             const a = this.roads.fix({ lat: g.lat, lon: g.lon, heading: this.heading === undefined ? null : this.heading, speed: g.speed }, this.gmaps.active() ? this.gmaps.hint() : null);
             if (!a) this.free = null;
@@ -115,7 +115,7 @@ class Rally extends EventEmitter {
     /** which road the HUD shows now */
     _pick() {
         if (this.mode === 'demo') { if (!this.demoRoad) this.demoRoad = { line: this.demo.line, k: 1, notes: this.demo.notes, sides: this.demo.road.sides, routed: true, id: ++this.roadId }; this.road = this.demoRoad; return; }
-        const nav = this.phone.nav, onRoute = this.route && nav.progress && !nav.progress.offRoute;
+        const nav = this.phone.nav, onRoute = this.route && nav.progress && !nav.progress.offRoute && !this.google();
         this.road = onRoute ? this.route : this.free || null;
     }
 
@@ -166,19 +166,21 @@ class Rally extends EventEmitter {
         this.emit('road', this.roadMsg);
     }
 
+    /** Google Maps' directions or a route of our own? Whichever was started last */
+    google() { return this.gmaps.active() && (!this.phone.nav.route || this.gmaps.began > (this.routeAt || 0)); }
     frame(at) {
         const v = this.values, r = (x, d) => (typeof x === 'number' && isFinite(x) ? Math.round(x * 10 ** d) / 10 ** d : null), T = this.trip;
         const f = { t: 'rally', page: this.set.page, gearbox: this.set.gearbox, redline: this.set.redline, coolantMax: this.set.coolantMax, oilMax: this.set.oilMax,
             speed: r(v.speed, 1), rpm: r(v.rpm, 0), gear: v.gear || 0, boost: r(v.boost, 2), coolant: r(v.coolant, 0), oil: r(v.oil, 0), iat: r(v.iat, 0), gLong: r(v.gLong, 2), gLat: r(v.gLat, 2),
             at: r(at, 1), seconds: r(T.seconds, 1), driven: Math.round(T.driven), splits: T.splits.slice(-3), splitCount: T.splits.length, gps: this.phone.gpsFresh() };
-        if (this.mode === 'demo') {
+        if (this.mode === 'demo' && !this.gmaps.active()) {
             const j = this.demo.road.junctions[0], left = Math.max(0, this.demo.road.length - at);
             f.routed = true; f.left = Math.round(left); f.eta = Date.now() + left / 17 * 1000;
             f.turn = j.at > at ? { dist: Math.round(j.at - at), step: { type: 'turn', modifier: 'right' }, name: j.name } : { dist: Math.round(left), step: { type: 'arrive' }, name: 'Destination' };
         } else {
-            const p = this.phone.nav.route && this.phone.nav.progress;
+            const p = !this.google() && this.phone.nav.route && this.phone.nav.progress;
             f.routed = !!p;
-            if (!p && this.gmaps.active()) {              // our own route goes first; without one, Google's directions
+            if (!p && this.gmaps.active()) {
                 f.google = true; f.left = this.gmaps.left(); f.etaText = this.gmaps.now.eta; f.turn = this.gmaps.turn();
                 if (f.turn && f.turn.dist !== null) f.turn.dist = Math.round(f.turn.dist);
             }

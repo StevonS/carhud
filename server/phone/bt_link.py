@@ -9,12 +9,17 @@ follows. Splitting lets a position slip in between the pieces of a map download.
 unzipped are "METHOD /path\\nbody". To the phone the low flag bits are the HTTP status and the pieces unzip to the
 answer; status 1 is one co-driver call (as it is, not zipped) on a line that stays open.
 
+Flags 0x4000 / 0x2000 / 0x1000 open, fill and close a plain connection to the HUD's web server, for the phone page
+inside the app. These come from 127.0.0.2, so the server treats them like any phone on the Wi-Fi, not like the Pi itself.
+
     python3 bt_link.py --tcp 9000 --port 8078      the same over TCP, for tests
 """
 import gzip
 import http.client
 import os
+import queue
 import re
+import socket
 import struct
 import sys
 import threading
@@ -22,7 +27,7 @@ import zlib
 
 UUID = '7a1d5c0e-52a1-4c55-9b0e-6d1f5e0ca411'
 CHANNEL = 22
-MORE = 0x8000
+MORE, OPEN, DATA, CLOSE = 0x8000, 0x4000, 0x2000, 0x1000
 PIECE = 8192
 LIMIT = 20_000_000
 ALLOWED = re.compile(r'^(GET|POST) /api/(rally(/page|/timer/reset|/say|/calls)?(\?ulaw=1)?|setting|phone/(gps|roads|gmaps))$')
@@ -50,6 +55,7 @@ class Link:
         self.lock = threading.Lock()
         self.dead = False
         self.streams = []
+        self.pipes = {}
         threading.Thread(target=self.read, daemon=True).start()
 
     def close(self):
@@ -62,8 +68,9 @@ class Link:
                 c.sock and c.sock.shutdown(2)
             except OSError:
                 pass
+        for q in list(self.pipes.values()):
+            q.put(None)
         try:
-            import socket
             s = socket.socket(fileno=self.fd)
             try:
                 s.shutdown(2)
@@ -104,6 +111,9 @@ class Link:
         try:
             while True:
                 rid, flags, n = struct.unpack('>IHH', self.exactly(8))
+                if flags & (OPEN | DATA | CLOSE):
+                    self.pipe(rid, flags, self.exactly(n))
+                    continue
                 buf = parts.setdefault(rid, bytearray())
                 buf += self.exactly(n)
                 if len(buf) > LIMIT or len(parts) > 50:
@@ -114,6 +124,50 @@ class Link:
         except (OSError, EOFError, ValueError, struct.error):
             pass
         self.close()
+
+    # ---------- the phone page's connections ----------
+    def pipe(self, rid, flags, data):
+        if flags & OPEN:
+            if len(self.pipes) >= 40:
+                return self.send(rid, CLOSE, b'')
+            q = self.pipes[rid] = queue.Queue()
+            threading.Thread(target=self.carry, args=(rid, q), daemon=True).start()
+        elif rid in self.pipes:
+            self.pipes[rid].put(data if flags & DATA else None)
+
+    def carry(self, rid, q):
+        s = None
+        try:
+            s = socket.create_connection(('127.0.0.1', self.port), timeout=5, source_address=('127.0.0.2', 0))
+            s.settimeout(None)
+            threading.Thread(target=self.back, args=(rid, s, q), daemon=True).start()
+            while True:
+                b = q.get()
+                if b is None:
+                    break
+                s.sendall(b)
+        except OSError:
+            pass
+        self.pipes.pop(rid, None)
+        try:
+            if s:
+                s.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        if s:
+            s.close()
+
+    def back(self, rid, s, q):
+        try:
+            while True:
+                b = s.recv(PIECE)
+                if not b:
+                    break
+                self.send(rid, DATA, b)
+            self.send(rid, CLOSE, b'')
+        except OSError:
+            pass
+        q.put(None)
 
     def answer(self, rid, packed):
         c = None
@@ -154,7 +208,6 @@ class Link:
 
 
 if __name__ == '__main__':
-    import socket
     a = sys.argv
     srv = socket.create_server(('127.0.0.1', int(a[a.index('--tcp') + 1])))
     while True:

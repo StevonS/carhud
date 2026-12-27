@@ -35,6 +35,7 @@
   .pages .on { background: var(--accent); border-color: var(--accent); color: #111; }
   .fld { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; }
   .fld select { font-size: 16px; padding: 10px; border-radius: 10px; min-width: 55%; }
+  .app .noapp { display: none !important; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -123,7 +124,10 @@
   const bank = {};
   let watchId = null, lastFix = null, wake = null, nav = null, rerouteAt = 0;
 
-  if (!window.isSecureContext) {
+  // inside the Android app (over Bluetooth): the app does the location, the voice and the roads itself
+  const APP = /[?&]app=1/.test(location.search);
+  if (APP) { document.body.classList.add('app'); ['#insecure', '#share', '#showHud', '#pairBtn'].forEach((s) => { const c = $(s) && $(s).closest('.card'); if (c) c.classList.add('noapp'); }); ['#speak', '#speakNote', '#apk', '#roadsNote'].forEach((s) => $(s).classList.add('noapp')); }
+  if (!APP && !window.isSecureContext) {
     $('#insecure').classList.remove('hidden');
     api('/api/phone/config').then((c) => {
       if (c.httpsPort) $('#secureLink').href = 'https://' + location.hostname + ':' + c.httpsPort + '/phone/';
@@ -142,6 +146,7 @@
       if (m.t === 'nav') { nav = m; renderNav(); }
       if (m.t === 'pair' || m.t === 'pair-done') CarHudPair.handle(m);
       if (m.t === 'phone') {
+        if (APP) { const g = m.phone.gps; lastFix = g && g.age < 600000 ? { lat: g.lat, lon: g.lon } : lastFix; }
         CarHudPair.handle(m);
         const bt = m.phone.bt || {}, d = (bt.devices || []).find((x) => x.connected);
         $('#btLine').textContent = !bt.available ? 'Bluetooth not running on the Pi' + (bt.error ? ': ' + bt.error : '') : !bt.adapter ? 'No Bluetooth adapter on the Pi' :
@@ -305,7 +310,7 @@
 
   /* ---------- routes: the phone asks OSRM, the Pi follows ---------- */
   async function go(dest) {
-    if (!lastFix) { $('#navNote').textContent = 'Share your location first, so the route can start where you are.'; return; }
+    if (!lastFix) { $('#navNote').textContent = APP ? 'No location yet: turn on Share location in the app and give it a moment by a window.' : 'Share your location first, so the route can start where you are.'; return; }
     const i = recent.findIndex((r) => r.name === dest.name); if (i >= 0) recent.splice(i, 1);
     recent.unshift(dest); recent.length = Math.min(recent.length, 10);
     try { localStorage.setItem('carhud.recent', JSON.stringify(recent)); } catch (e) { /* private */ }
