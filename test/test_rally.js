@@ -152,6 +152,11 @@ ok('a route set while parked off the map: starts where the car is', () => {
     const s = JSON.stringify(ph.state()); assert(s.length < 1500, 'the route goes out with every position: ' + s.length);
     ph.clearRoute(); tick(); assert.strictEqual(f.at, null);
 });
+ok('parked, the trip\'s grades on screen: choosing a page shows the page', () => {
+    const fs = require('fs'), os = require('os'), path = require('path'), { Rally } = require('../server/rally'), { Phone } = require('../server/phone');
+    const r = new Rally({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'rally-')), phone: new Phone({ on: () => false }) }); r.report = { grade: 'A' };
+    assert(r.frame(null).report); r.setSetting('page', 'map'); assert(!r.frame(null).report && r.reportShut); assert.strictEqual(r.frame(null).page, 'map');
+});
 ok('Atlas: refuses while moving, hands the adapter over and back', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-')); let log = [];
     const cfg = { ATLAS_DIR: dir, ATLAS_CMD: '', ATLAS_LOW_MEMORY: '1', on: (x) => x !== 'none' }, obd = { stop: () => log.push('stop'), start: () => log.push('start') };

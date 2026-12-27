@@ -49,6 +49,8 @@ public class Tunnel {
         try { frame(id, PING, NOTHING, 0, 0); return w.got.poll(timeout, TimeUnit.MILLISECONDS) != null; } finally { forget(id); }
     }
     public boolean alive() { return alive; }
+    /** seconds since the Pi last said anything; it's asked every 5 */
+    public int silent() { return (int) ((System.nanoTime() - heard) / 1000000000L); }
     public void close() {
         alive = false;
         try { socket.close(); } catch (IOException e) { /* closed */ }

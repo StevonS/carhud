@@ -37,6 +37,8 @@ public class HudClient {
 
     public static String nameOf(String page) { for (int i = 0; i < PAGES.length; i++) if (PAGES[i].equals(page)) return NAMES[i]; return ""; }
 
+    /** the Pi's side of why the connection dropped, as JSON */
+    public String report(Opener o) throws IOException { return call(o, "GET", "/api/phone/report", null); }
     public void refresh(Opener o) throws IOException {
         String s = call(o, "GET", "/api/rally", null);
         String p = find(s, "\"page\":\"([a-z]+)\""), v = find(s, "\"voice\":(true|false)");

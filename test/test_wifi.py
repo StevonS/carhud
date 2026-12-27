@@ -24,6 +24,11 @@ def tool(name, a):
                 w['on'] = None
             if w['managed'] and w['on'] is None and seen and not w['refuse'] and not w['lazy'] and w['t'] % 5 == 0:
                 w['on'] = 'home'
+            hci = os.environ['CARHUD_BTSYS'] + '/hci0:11'
+            if w['bt'] and not os.path.exists(hci):
+                os.makedirs(hci)
+            elif not w['bt'] and os.path.exists(hci):
+                os.rmdir(hci)
             w['line'].append('home' if w['on'] == 'home' else 'ap' if w['hostapd'] else '-')
         open(w['uptime'], 'w').write('%d.00 0\n' % w['t'])
     if name == 'sleep':
@@ -105,15 +110,16 @@ def run(end, plan=(), conf='', cmd='watch', manual=False, **kw):
         open(p, 'w').write('#!/bin/sh\nexec %s %s --tool %s "$@"\n' % (sys.executable, os.path.abspath(__file__), t))
         os.chmod(p, 0o755)
     w = dict(t=0, end=end, plan=list(plan), home=None, on=None, managed=True, hostapd=False, dhcp=False, reg='CA', guests=0, scans=0, noscan=False, hidden=False, refuse=False, lazy=False,
-             broken=0, wlan=0, line=[], uptime=d + '/uptime', conf='')
+             broken=0, wlan=0, bt=False, line=[], uptime=d + '/uptime', conf='')
     w.update(kw)
     json.dump(w, open(d + '/world', 'w'))
     open(d + '/uptime', 'w').write('0.00 0\n')
     open(d + '/conf', 'w').write('PHONE_AP=auto\nPHONE_AP_SSID=CarHUD\nPHONE_AP_PASSWORD=abcdefgh23\n' + conf)
     os.makedirs(d + '/run')
+    os.makedirs(d + '/bt')
     if manual:
         open(d + '/run/manual', 'w').close()
-    env = dict(os.environ, PATH=d + ':' + os.environ['PATH'], WORLD=d + '/world', CARHUD_CONF=d + '/conf', CARHUD_RUN=d + '/run', CARHUD_STATE=d + '/state', CARHUD_WIFI_LOG=d + '/log', CARHUD_UPTIME=d + '/uptime')
+    env = dict(os.environ, PATH=d + ':' + os.environ['PATH'], WORLD=d + '/world', CARHUD_CONF=d + '/conf', CARHUD_RUN=d + '/run', CARHUD_STATE=d + '/state', CARHUD_WIFI_LOG=d + '/log', CARHUD_UPTIME=d + '/uptime', CARHUD_BTSYS=d + '/bt')
     p = subprocess.Popen(['bash', '-c', 'echo $$ > "$WORLD.pid"; exec bash "%s" %s' % (SCRIPT, cmd)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     err = p.communicate(timeout=200)[1].decode()
     w = json.load(open(d + '/world'))
@@ -161,6 +167,14 @@ if __name__ == '__main__':
     ok('home too weak to use: stays on the hotspot', all(x == 'ap' for x in w['line'][80:]), w)
     w = run(900, [(200, {'home': -45, 'refuse': True})])
     ok('home there but it won\'t let us in: hotspot back on, tries again later', w['line'][-1] == 'ap' and w['line'][200:].count('ap') > 400 and "couldn't join" in w['log'], w)
+    w = run(1500, [(100, {'bt': True})], noscan=True)
+    ok('a phone on Bluetooth: the hotspot is never restarted to look for home', all(x == 'ap' for x in w['line'][80:]) and w['scans'] <= 3, w)
+    w = run(1500, [(100, {'bt': True}), (900, {'home': -45})])
+    ok('  and home is still found, within 10 minutes', 900 < first(w, 'home', 900) < 1500, w)
+    w = run(1500, [(100, {'bt': True}), (600, {'home': -45, 'bt': False})], noscan=True)
+    ok('  soon after the phone has gone: as before', first(w, 'home', 600) < 1000, w)
+    w = run(900, bt=True, broken=99)
+    ok('  a hotspot that keeps failing: two tries, then not at Bluetooth\'s cost', w['log'].count('hotspot FAILED') == 2, w)
     w = run(700, broken=2)
     ok('the hotspot fails twice: keeps trying until it works', w['line'][-1] == 'ap' and first(w, 'ap') < 400 and 'trying again' in w['log'], w)
     w = run(400, [(200, {'hostapd': False})])

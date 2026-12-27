@@ -32,7 +32,7 @@ final class BtLine {
     private String last = "";
     private void note(String s) {
         if (s.equals(last)) return; last = s;
-        synchronized (log) { log.add(new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date()) + "  " + s); if (log.size() > 12) log.poll(); }
+        synchronized (log) { log.add(new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date()) + "  " + s); if (log.size() > 40) log.poll(); }
     }
 
     BtLine(Context c, HudClient client) {

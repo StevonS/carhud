@@ -207,6 +207,21 @@ see_home() {   # extra words for iw (ap-force: look while the hotspot runs)
     done <<< "$out"
     return 1
 }
+# Wi-Fi and Bluetooth share one chip and one antenna. While a phone is connected over Bluetooth, looking for networks
+# and restarting the hotspot can cost it that connection: do as little as possible then
+bt_busy() { compgen -G "${CARHUD_BTSYS:-/sys/class/bluetooth}/hci*:*" >/dev/null; }
+# the Bluetooth chip stopped answering the Pi: only starting its driver again helps
+bt_unstick() {
+    local t d=/sys/bus/serial/drivers/hci_uart_bcm p; t=$(now)
+    [ "$t" -ge "${BTLOOK:-0}" ] || return 0
+    BTLOOK=$((t + 30))
+    journalctl -k -o cat --no-pager --since "-35 s" 2>/dev/null | grep -qE 'Bluetooth: hci[0-9]+:? .*(tx timeout|hardware error)' || return 0
+    [ "$t" -ge "${BTNEXT:-0}" ] || return 0
+    BTNEXT=$((t + 180)); log "the Bluetooth chip stopped answering: starting it again"
+    p=$(ls "$d" 2>/dev/null | grep -m1 '^serial')
+    if [ -n "$p" ]; then echo "$p" > "$d/unbind"; sleep 2; echo "$p" > "$d/bind"
+    elif systemctl cat hciuart >/dev/null 2>&1; then systemctl restart hciuart; fi
+}
 guests() { iw dev "$IF" station dump 2>/dev/null | grep -c '^Station'; }
 
 LOST=; TRY=0; FAILS=0; LOOK=0; BLIND=0; SEEN=; WAIT=45
@@ -224,12 +239,19 @@ watch_once() {
     lock -n || return
     if ap_on; then
         if ! systemctl is-active --quiet carhud-hostapd || ! systemctl is-active --quiet carhud-dhcp; then
-            if [ "$t" -ge "$TRY" ]; then log "the hotspot stopped: starting it again"; TRY=$((t + 60)); ap_again; fi
+            if [ "$t" -ge "$TRY" ] && { [ $FAILS -lt 2 ] || ! bt_busy; }; then log "the hotspot stopped: starting it again"; TRY=$((t + 60)); ap_again; fi
             unlock; return
         fi
         if [ "$mode" = on ] || [ "$t" -lt "$LOOK" ]; then unlock; return; fi
+        # with Bluetooth in use: one short look every 10 minutes, and the hotspot stays on
+        if bt_busy; then
+            if [ "$t" -lt "${CALM:-0}" ]; then unlock; return; fi
+            [ -n "${CALM:-}" ] || { CALM=$((t + 600)); unlock; return; }
+            CALM=$((t + 600)); log "looking for home Wi-Fi (every 10 minutes while Bluetooth is in use)"
+        else CALM=; fi
         LOOK=$((t + 60)); u=$(see_home ap-force); rc=$?
-        if [ $rc = 2 ]; then
+        if [ $rc = 2 ] && bt_busy; then unlock; return
+        elif [ $rc = 2 ]; then
             # busy, or it can't look and be a hotspot at once. After three times: stop the hotspot for a moment, if nobody uses it
             BLIND=$((BLIND + 1))
             if [ $BLIND -lt 3 ] || [ "$(guests)" != 0 ]; then unlock; return; fi
@@ -258,6 +280,7 @@ watch_once() {
         if [ $((t - LOST)) -lt $WAIT ] || { [ $((t - LOST)) -lt $((WAIT * 2)) ] && trying; }; then unlock; return; fi
     fi
     if [ "$t" -lt "$TRY" ]; then unlock; return; fi
+    if [ $FAILS -ge 2 ] && bt_busy; then TRY=$((t + 60)); unlock; return; fi       # it keeps failing: not at Bluetooth's cost
     ON=; log "$([ "$mode" = on ] && echo 'PHONE_AP=on' || echo 'no known Wi-Fi around'): starting the hotspot"
     ap_again; unlock
 }
@@ -395,7 +418,7 @@ case "${1:-status}" in
         # after a restart in the middle of a switch: the Wi-Fi may still be nobody's
         if ! ap_on; then IF=$(wifi_if); [ -n "$IF" ] && nmcli device set "$IF" managed yes >/dev/null 2>&1; fi
         log "watching the Wi-Fi (PHONE_AP=$(conf_get PHONE_AP))"
-        while :; do watch_once; sleep 5; done
+        while :; do bt_unstick; watch_once; sleep 5; done
         ;;
     *)
         echo "usage: carhud-wifi hotspot [minutes] [open] | home | password | status | log | watch"; exit 1;;

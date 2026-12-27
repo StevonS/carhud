@@ -34,7 +34,8 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
     static final int NIGHT = 0xFF14202B;
     private WebView web;
-    private boolean ready, wasUp, reached;
+    private int ticks;
+    private boolean ready, wasUp, reached, missed;
     private final Handler ui = new Handler();
     private final Runnable tick = new Runnable() { @Override public void run() { tell(); ui.postDelayed(this, 1500); } };
     private Hud hud() { return Hud.get(this); }
@@ -74,12 +75,20 @@ public class MainActivity extends Activity {
         else if ("location".equals(what)) { if (LocationService.wanted(this)) LocationService.stop(this); else share(); }
         else if ("maps".equals(what)) open(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
         else if ("appinfo".equals(what)) open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
-        else if ("copyLinks".equals(what)) copy((unlimited() ? "battery unrestricted" : "battery restricted") + "\n" + hud().bluetooth.history());
+        else if ("copyLinks".equals(what)) report();
         else if ("copyMaps".equals(what)) copy(mapsReport());
         tell();
     }
     private boolean open(Intent i) { try { startActivity(i); return true; } catch (ActivityNotFoundException e) { return false; } }
     private void copy(String s) { ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("RallyHUD", "App " + mine() + ", HUD " + hud().client.hudVersion + ", " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + "\n" + s)); }
+
+    /** both sides of the connection's history: the phone's, and the Pi's if it can be reached */
+    private void report() {
+        final String mine = (unlimited() ? "battery unrestricted" : "battery restricted") + "\nPHONE\n" + hud().bluetooth.history(), none = mine + "\n\nPI\nnot reachable now: copy again once it's connected";
+        final String[] all = { none }; copy(none);
+        hud().run(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { try { all[0] = mine + "\n\nPI\n" + new JSONObject(c.report(o)).getString("text"); } catch (JSONException e) { /* an older HUD */ } } },
+            new Hud.Done() { @Override public void done(boolean ok) { copy(all[0]); } });
+    }
 
     /* ---------- how things stand ---------- */
     private String mine() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (PackageManager.NameNotFoundException e) { return "?"; } }
@@ -92,13 +101,15 @@ public class MainActivity extends Activity {
         return (System.currentTimeMillis() - MapsListener.at) / 1000 + " seconds ago Google Maps said: " + MapsListener.heard + "\nThe HUD read: " + (MapsListener.read.length() > 0 ? MapsListener.read : "nothing (not sent)");
     }
     private boolean mayLocate() { return checkSelfPermission("android.permission.ACCESS_FINE_LOCATION") == PackageManager.PERMISSION_GRANTED; }
+    private boolean silent() { Tunnel t = hud().client.tunnel; return t != null && t.silent() > 8; }
     private void tell() {
         if (!ready) return;
         Hud h = hud(); boolean bt = h.overBluetooth(), up = bt || reached; String hv = h.client.hudVersion, av = h.client.appVersion;
-        if (bt != wasUp) { wasUp = bt; look(); }
+        if (bt != wasUp) { wasUp = bt; missed = false; look(); }
+        else if (missed && ++ticks % 4 == 0) look();                   // is it answering again?
         try {
             JSONObject trip = null; try { trip = new JSONObject(getSharedPreferences("rallyhud", 0).getString("tripDone", "")); } catch (JSONException e) { /* none yet */ }
-            JSONObject s = new JSONObject().put("up", up).put("over", bt ? "Bluetooth" : "Wi-Fi").put("page", h.client.page).put("app", mine()).put("hud", hv)
+            JSONObject s = new JSONObject().put("up", up).put("quiet", bt && (missed || silent())).put("over", bt ? "Bluetooth" : "Wi-Fi").put("page", h.client.page).put("app", mine()).put("hud", hv)
                 .put("newer", HudClient.newer(av, mine()) ? av : "").put("older", av.length() > 0 && HudClient.newer(mine(), av)).put("voice", h.voice.on()).put("battery", unlimited()).put("trip", trip == null ? JSONObject.NULL : trip)
                 .put("bt", new JSONObject().put("allowed", h.bluetooth.allowed()).put("up", bt).put("paired", getSharedPreferences("rallyhud", 0).getString("hud", "").length() > 0).put("state", h.bluetooth.state).put("history", h.bluetooth.history()))
                 .put("location", new JSONObject().put("wanted", LocationService.wanted(this)).put("allowed", mayLocate()).put("status", LocationService.status))
@@ -109,7 +120,7 @@ public class MainActivity extends Activity {
 
     /* ---------- the HUD and the phone's permissions ---------- */
     private void look() { go(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.refresh(o); } }); }
-    private void go(Hud.Job job) { hud().run(job, new Hud.Done() { @Override public void done(boolean ok) { reached = ok; if (!isDestroyed()) tell(); } }); }
+    private void go(Hud.Job job) { hud().tap(job, new Hud.Done() { @Override public void done(boolean ok) { reached = ok; missed = !ok; if (!isDestroyed()) tell(); } }); }
     private void share() {
         if (!mayLocate()) { requestPermissions(new String[] { "android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION", "android.permission.POST_NOTIFICATIONS" }, 1); return; }
         LocationService.start(this);
@@ -126,7 +137,7 @@ public class MainActivity extends Activity {
         LinkService.wake(this, 30); hud().bluetooth.hurry();
         // after an update Android sometimes forgets to start the listener again: ask
         if (mapsAllowed() && !MapsListener.listening) try { android.service.notification.NotificationListenerService.class.getMethod("requestRebind", ComponentName.class).invoke(null, new ComponentName(this, MapsListener.class)); } catch (Exception e) { /* the setup screen says what to do */ }
-        tick.run(); look();
+        missed = false; tick.run(); look();
     }
     @Override protected void onPause() { ui.removeCallbacks(tick); super.onPause(); }
     @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }

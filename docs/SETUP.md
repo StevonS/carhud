@@ -315,7 +315,7 @@ After that nothing needs doing: getting in the car connects both. Planning a rou
 
 In the app, open **Setup**, tap **Let it keep running** and allow it. Some phones have their own list too (Samsung: Settings → Battery → Background usage limits → Never sleeping apps → add RallyHUD).
 
-**If the connection still drops:** the app shows the last connections and why each one ended (**Setup → Bluetooth → If it keeps dropping**). On the Pi, `carhud bluetooth` shows its side, plus radio errors and low power. A weak USB supply is a common cause: a Pi 3 wants 5 V and 2.5 A.
+**If the connection still drops:** the app shows the last connections and why each one ended (**Setup → Bluetooth → If it keeps dropping**). **Copy the connection report** there adds the Pi's side (also `carhud bluetooth`): what the Wi-Fi was doing at that moment, radio errors and low power. The Pi 3's Wi-Fi and Bluetooth share one antenna, so while a phone is on Bluetooth the Pi looks for home Wi-Fi only every 10 minutes and leaves the hotspot alone. A weak USB supply is a common cause: a Pi 3 wants 5 V and 2.5 A.
 
 **With a cable.** Plug the phone into the car's USB port with a cable that carries data, turn off Wireless Android Auto, and join the CarHUD Wi-Fi if you don't use Bluetooth.
 

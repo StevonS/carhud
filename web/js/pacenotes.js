@@ -104,7 +104,7 @@
   /** a road you can ask for the position at a distance: line.pose(metres) -> [x, y, heading (0 = north)] */
   function line(pts) {
     const q = resample(pts, STEP), n = q.length;
-    const at = (s) => { const f = Math.max(0, Math.min(n - 1.001, s / STEP)), i = Math.floor(f), t = f - i, a = q[i], b = q[i + 1] || a; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
+    const at = (s) => { const f = Math.max(0, Math.min(n - 1.001, s / STEP || 0)), i = Math.floor(f), t = f - i, a = q[i], b = q[i + 1] || a; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
     return { pts: q, length: (n - 1) * STEP, pose: (s) => { const p = at(s), a = at(s - 5), b = at(s + 5); return [p[0], p[1], Math.atan2(b[0] - a[0], b[1] - a[1])]; } };
   }
 

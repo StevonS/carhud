@@ -87,7 +87,7 @@ def main():
     mock.AddAdapter('hci0', 'raspberrypi')
     mock.AddDevice('hci0', ADDR, "Steven's iPhone")
 
-    env = dict(os.environ, CARHUD_BT_BUS='session', CARHUD_BT_NAME='CarHUD', CARHUD_BT_STATE='/tmp/carhud-test-bt.json', CARHUD_BT_RECONNECT='2')
+    env = dict(os.environ, CARHUD_BT_BUS='session', CARHUD_BT_NAME='CarHUD', CARHUD_BT_STATE='/tmp/carhud-test-bt.json', CARHUD_BT_RECONNECT='2', CARHUD_BT_RESCUE='1,900')
     try:
         os.unlink('/tmp/carhud-test-bt.json')
     except FileNotFoundError:
@@ -99,6 +99,20 @@ def main():
     threading.Thread(target=hud.serve_forever, daemon=True).start()
     env['CARHUD_PORT'] = str(hud.server_port)
     h = Helper(env)
+
+    print('a phone that vanished in the middle of something')
+    sys.path.insert(0, os.path.dirname(HELPER))
+    import bt_link
+    a, b = socket.socketpair()
+    link = bt_link.Link(b.detach(), 1)
+    threading.Thread(target=lambda: swallow(link.send, 1, 200, b'x' * 5_000_000), daemon=True).start()      # nobody reads: it hangs
+    time.sleep(0.5)
+    real, socket.socket.shutdown = socket.socket.shutdown, lambda *_: (_ for _ in ()).throw(OSError('not connected'))        # and can't be woken
+    done = threading.Event()
+    threading.Thread(target=lambda: (link.close('it connected again'), done.set()), daemon=True).start()
+    check(done.wait(2), 'closing its line does not hold up the helper')
+    socket.socket.shutdown = real
+    a.close()
 
     print('adapter')
     st = h.wait(lambda m: m['t'] == 'state' and m.get('adapter'))
@@ -166,6 +180,13 @@ def main():
         check(ADDR in json.load(f)['app'], 'and the Pi will leave that phone\'s music alone from now on')
     ours.close()
     check(h.wait(lambda m: m['t'] == 'log' and 'app disconnected' in m['text']) is not None, 'notices the app going away')
+    check(h.wait(lambda m: m['t'] == 'log' and 'the radio is on again' in m['text'], timeout=9) is not None and bool(props.Get('org.bluez.Adapter1', 'Powered')), 'and when it does not come back, switches the radio off and on')
+    ours, theirs = socket.socketpair()
+    app.NewConnection(dbus.ObjectPath(DEV), dbus.types.UnixFd(theirs.fileno()), dbus.Dictionary({}, signature='sv'))
+    theirs.close()
+    ours.settimeout(4)
+    check(ask(9, 'POST /api/rally/page\n{"by":1}')[1] == 200, 'the app gets back in after that')
+    ours.close()
     h.p.stdin.close(); h.p.wait(5)
     time.sleep(0.3)
     try:                                              # the first helper may have connected the phone already: start clean
@@ -295,6 +316,13 @@ def main():
     print()
     print('FAILED: %d' % len(failures) if failures else 'all passed')
     sys.exit(1 if failures else 0)
+
+
+def swallow(f, *a):
+    try:
+        f(*a)
+    except OSError:
+        pass
 
 
 def h_name(bus, h):

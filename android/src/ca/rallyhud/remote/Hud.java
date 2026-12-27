@@ -23,7 +23,7 @@ final class Hud implements HudClient.Opener {
 
     private static final String[] PLACES = { "10.42.0.1", "carhud.local" };
     final HudClient client = new HudClient("10.42.0.1:8078", "carhud.local:8078");
-    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService worker = Executors.newSingleThreadExecutor(), taps = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private volatile Network wifi;
 
@@ -56,8 +56,11 @@ final class Hud implements HudClient.Opener {
         return (HttpURLConnection) (n != null ? n.openConnection(u) : u.openConnection());
     }
     final Voice voice;
-    void run(final Job job, final Done done) {
-        worker.execute(new Runnable() { @Override public void run() {
+    void run(Job job, Done done) { run(worker, job, done); }
+    /** something tapped: doesn't wait behind directions and trip news that are stuck on a bad line */
+    void tap(Job job, Done done) { run(taps, job, done); }
+    private void run(ExecutorService on, final Job job, final Done done) {
+        on.execute(new Runnable() { @Override public void run() {
             boolean ok = false;
             try { job.run(client, Hud.this); ok = true; } catch (IOException e) { /* not reachable: done(false) says so */ } catch (RuntimeException e) { /* same */ }
             final boolean r = ok;

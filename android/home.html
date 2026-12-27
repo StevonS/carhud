@@ -81,7 +81,7 @@
       { id: 'Bluetooth', done: s.bt.allowed && (s.bt.paired || s.bt.up), now: s.bt.up ? 'Connected' : !s.bt.allowed ? 'Not allowed yet' : s.bt.state,
         why: 'Pair the phone with CarHUD once. After that it connects by itself, and no Wi-Fi is needed.', acts: [s.bt.allowed ? B('Bluetooth settings', 'bt', !s.bt.paired && !s.bt.up) : B('Allow Bluetooth', 'bt', true)],
         more: [help('Keep music and calls on the car', el('p', {}, 'In the phone\'s Bluetooth settings, open CarHUD and turn off Media audio and Phone calls.')),
-          help('If it keeps dropping', el('p', {}, 'The last connections, and why each one ended:'), el('pre', {}, s.bt.history || 'Nothing yet.'), el('button', { class: 'small', onclick: (e) => copy(e, 'copyLinks') }, 'Copy the connection history'))] },
+          help('If it keeps dropping', el('p', {}, 'The last connections, and why each one ended. The report adds the Pi\'s side: copy it while the HUD is connected.'), el('pre', {}, s.bt.history || 'Nothing yet.'), el('button', { class: 'small', onclick: (e) => copy(e, 'copyLinks') }, 'Copy the connection report'))] },
       { id: 'Keep running', done: s.battery, now: s.battery ? 'Keeps running with the screen off' : 'The phone may put the app to sleep', why: 'Without this, the connection can drop when the phone\'s screen goes dark.', acts: s.battery ? [] : [B('Let it keep running', 'battery', true)],
         more: [help('On a Samsung', el('p', {}, 'Also go to Settings, Battery, Background usage limits, Never sleeping apps, and add RallyHUD.'))] },
       { id: 'Location', done: s.location.wanted && s.location.allowed, now: s.location.status || (s.location.wanted ? 'Sharing with the HUD' : 'Off'), bad: !!s.location.status && !s.location.allowed,
@@ -106,8 +106,8 @@
   }
 
   window.show = function (s) {
-    document.body.classList.toggle('up', s.up);
-    $('state').textContent = s.up ? 'Connected over ' + s.over : !s.bt.allowed ? 'Bluetooth isn\'t allowed yet' : 'Looking for the HUD. It connects by itself when the car is on.';
+    document.body.classList.toggle('up', s.up && !s.quiet);
+    $('state').textContent = s.up && s.quiet ? 'Bluetooth is connected, but the HUD isn\'t answering. Trying again.' : s.up ? 'Connected over ' + s.over : !s.bt.allowed ? 'Bluetooth isn\'t allowed yet' : 'Looking for the HUD. It connects by itself when the car is on.';
     press(s.up ? s.page : '');
     const left = steps(s).filter((x) => !x.info && !x.done);
     $('todo').classList.toggle('hidden', !left.length); $('todoN').textContent = left.length === 1 ? 'One thing left to set up' : left.length + ' things left to set up'; $('todoWhat').textContent = left.map((x) => x.id).join(', ');

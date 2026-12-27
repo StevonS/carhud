@@ -30,9 +30,10 @@ UUID = '7a1d5c0e-52a1-4c55-9b0e-6d1f5e0ca411'
 CHANNEL = 22
 MORE, OPEN, DATA, CLOSE, PING = 0x8000, 0x4000, 0x2000, 0x1000, 0x0800
 QUIET = 30      # seconds without a sign of life from an app that sends them
+STUCK = 20      # seconds a write may wait
 PIECE = 8192
 LIMIT = 20_000_000
-ALLOWED = re.compile(r'^(GET|POST) /api/(rally(/page|/timer/reset|/say|/calls)?(\?ulaw=1)?|setting|trips/report|phone/(gps|roads|gmaps))$')
+ALLOWED = re.compile(r'^(GET|POST) /api/(rally(/page|/timer/reset|/say|/calls)?(\?ulaw=1)?|setting|trips/report|phone/(gps|roads|gmaps|report))$')
 RECORD = '''<?xml version="1.0" encoding="UTF-8" ?>
 <record>
   <attribute id="0x0001"><sequence><uuid value="%s"/></sequence></attribute>
@@ -54,6 +55,12 @@ class Link:
     def __init__(self, fd, port, closed=None):
         self.fd, self.port, self.closed = fd, port, closed
         os.set_blocking(fd, True)
+        try:                    # a write to a phone that vanished must not hang for good
+            s = socket.socket(fileno=os.dup(fd))
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDTIMEO, struct.pack('ll', STUCK, 0))
+            s.close()
+        except OSError:
+            pass
         self.lock = threading.Lock()
         self.ending = threading.Lock()
         self.dead = False
@@ -91,12 +98,17 @@ class Link:
                 s.shutdown(2)
             except OSError:
                 pass
-            with self.lock:         # nobody is writing any more: now the number can be given back
-                s.close()
+            # the number can be given back once nobody is writing any more. Not waited for here: this can run on the
+            # helper's main loop, and as long as that stands still no phone gets in
+            threading.Thread(target=self.give_back, args=(s,), daemon=True).start()
         except OSError:
             pass
         if self.closed:
             self.closed()
+
+    def give_back(self, s):
+        with self.lock:
+            s.close()
 
     def exactly(self, n):
         b = b''
@@ -118,8 +130,12 @@ class Link:
             with self.lock:
                 if self.dead:
                     raise OSError('closed')
-                while frame:
-                    frame = frame[os.write(self.fd, frame):]
+                try:
+                    while frame:
+                        frame = frame[os.write(self.fd, frame):]
+                except OSError as e:        # half a frame may be out: this line is no good any more
+                    threading.Thread(target=self.close, args=("couldn't send: %s" % ('stuck for %d s' % STUCK if isinstance(e, BlockingIOError) else e),), daemon=True).start()
+                    raise
             if not more:
                 return
 

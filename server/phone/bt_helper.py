@@ -59,6 +59,7 @@ STATE_FILE = os.environ.get('CARHUD_BT_STATE', os.path.expanduser('~/.carhud/blu
 RECONNECT_EVERY = int(os.environ.get('CARHUD_BT_RECONNECT', '15'))
 # accept pairing by itself while the pairing window (Pair a phone) is open: you confirm the code on the phone
 PORT = int(os.environ.get('CARHUD_PORT', '8078'))
+RESCUE = [int(x) for x in os.environ.get('CARHUD_BT_RESCUE', '45,180,600').split(',')]
 AUTO_PAIR = os.environ.get('CARHUD_BT_AUTOPAIR', '1') == '1'
 
 
@@ -353,6 +354,7 @@ class AppLine(dbus.service.Object):
         device = str(device)
         old = self.links.pop(device, None)
         if old:
+            log('info', 'the app connected again before the old connection had ended')
             old.close('it connected again')
         name = self.owner.devices.get(device, {}).get('Alias') or 'a phone'
         link = [None]
@@ -361,11 +363,13 @@ class AppLine(dbus.service.Object):
             if self.links.get(device) is link[0]:
                 del self.links[device]
                 self.owner.keep_clear(900)
+                self.owner.app_gone = time.monotonic()
                 n = int(time.monotonic() - link[0].since)
                 log('info', '%s: app disconnected after %s: %s' % (name, '%d s' % n if n < 120 else '%d min' % (n // 60), link[0].why or 'closed'))
                 GLib.idle_add(self.owner.emit)
         link[0] = self.links[device] = bt_link.Link(fd.take(), PORT, closed)
-        log('info', '%s: app connected over Bluetooth' % name)
+        gone, self.owner.app_gone, self.owner.rescues = self.owner.app_gone, None, 0
+        log('info', '%s: app connected over Bluetooth%s' % (name, ' (it was away for %d s)' % (time.monotonic() - gone) if gone else ''))
         self.owner.hush()
         self.owner.emit()
         addr = self.owner.devices.get(device, {}).get('Address')
@@ -404,6 +408,9 @@ class Bt:
         self.window_until = 0
         self.moaned = None
         self.ticking = False
+        self.app_gone = None        # when the app's line dropped, while it's still missing
+        self.rescues = 0
+        bus.add_signal_receiver(self.on_reason, 'Disconnected', DEVICE, BLUEZ, path_keyword='path')
         bus.add_signal_receiver(self.on_added, 'InterfacesAdded', OM, BLUEZ)
         bus.add_signal_receiver(self.on_removed, 'InterfacesRemoved', OM, BLUEZ)
         bus.add_signal_receiver(self.on_changed, 'PropertiesChanged', PROPS, BLUEZ, path_keyword='path')
@@ -416,7 +423,31 @@ class Bt:
             self.setup()
         elif not self.app.links and time.monotonic() > self.clear_until:
             self.advertise()
+        self.rescue()
         return True
+
+    def rescue(self):
+        """The app dropped and doesn't come back: the radio may be stuck. Switch it off and on after 45 s, 3 and 10 minutes.
+        If the phone just left, that does no harm; not while another phone is connected."""
+        if not self.adapter or self.app_gone is None or self.rescues >= len(RESCUE) or time.monotonic() - self.app_gone < RESCUE[self.rescues]:
+            return
+        if self.app.links or any(d.get('Connected') and d.get('Address') not in self.app_users for d in self.devices.values()):
+            return
+        if any(t.get('State') == 'active' for t in self.transports.values()):       # it plays music through the Pi: the radio is fine
+            return
+        self.rescues += 1
+        log('info', 'the app has not come back: switching the radio off and on')
+        ad = self.props_if(self.adapter, ADAPTER)
+
+        def on(*_):
+            ad.Set(ADAPTER, 'Powered', dbus.Boolean(True), reply_handler=lambda: log('info', 'the radio is on again'),
+                   error_handler=lambda e: log('warn', 'the radio does not come back on: %s' % e))
+            return False
+        ad.Set(ADAPTER, 'Powered', dbus.Boolean(False), reply_handler=lambda: GLib.timeout_add_seconds(2, on),
+               error_handler=lambda e: (log('warn', 'the radio does not answer: %s' % e), on()))
+
+    def on_reason(self, name, message, path=None):
+        log('info', '%s: link ended: %s %s' % (self.devices.get(str(path), {}).get('Alias') or 'a phone', str(name).split('.')[-1], message))
 
     def moan(self, text):
         if text != self.moaned:

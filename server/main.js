@@ -35,11 +35,13 @@ const ROOT = cfg.ROOT;
 /* ---------- logging ---------- */
 const logs = [];
 const dataClients = new Set();
+let report = null;
 function log(level, text) {
     const e = { t: 'log', level, time: Date.now(), text };
     logs.push(e); if (logs.length > 600) logs.shift();
     (level === 'error' ? console.error : console.log)(new Date().toTimeString().slice(0, 8) + ' ' + level.padEnd(5) + ' ' + text);
     dataClients.forEach((c) => c.wantsLog && c.send(e));
+    if (report) report.hear(e);
 }
 const OFTEN = new Set(['values', 'stats', 'phone', 'nav']);      // the next one is about to come: a slow line (Bluetooth) skips these, so it never falls behind
 function broadcast(obj, filter) { const s = JSON.stringify(obj); dataClients.forEach((c) => (!filter || filter(c)) && !(OFTEN.has(obj.t) && c.buffered > 20000) && c.send(s)); }
@@ -65,6 +67,7 @@ const BUILD = VERSION + '-' + gitHead(ROOT) + '-' + Date.now().toString(36);    
 /* ---------- persistent state ---------- */
 const DATA_DIR = cfg.DATA_DIR;
 fs.mkdirSync(DATA_DIR, { recursive: true });
+report = new (require('./phone/report').Report)(DATA_DIR);
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const MANUAL_DEFAULTS = { rpm: 900, speed: 0, gear: 0, oil: 95, coolant: 90, boost: 0, gLong: 0, gLat: 0, torque: 0, pedal: 0, knock: 0, fuel: 120, afr: 14.7, burn: 8 };
 let saved = {};
@@ -143,7 +146,7 @@ if (trips) trips.ready.then(() => setInterval(() => {
     if (live) Object.keys(obd.values).forEach((k) => { if (now - (obd.stamps[k] || 0) < 20000) fresh[k] = obd.values[k]; });
     const g = phone.gpsFresh() && !phone.gps.sim ? phone.gps : null;
     trips.tick({ live, obd: fresh, hud: live ? obdHud : {}, gps: g, gLong: phone.gLong, gLat: phone.gLat });
-    if (++tripTicks % 5 === 0) rally.report = trips.parked();
+    if (++tripTicks % 5 === 0) { const r = trips.parked(); if (!r) rally.reportShut = false; rally.report = rally.reportShut ? null : r; }
 }, 100));
 const tripId = (req) => new URL(req.url, 'http://x').searchParams.get('id') || '';
 const tripApi = (f) => async (req, res) => { if (!trips) return json(res, 400, { error: 'recording is off (TRIP_RECORD=0)' }); try { await f(req, res); } catch (e) { json(res, 400, { error: e.message }); } };
@@ -487,6 +490,7 @@ const routes = {
         try { atlas.start(kmh, X_ENV); json(res, 200, atlas.state()); } catch (e) { json(res, 409, { error: e.message }); }
     },
     'POST /api/obd/reconnect': (req, res) => { obd.reconnect(); json(res, 200, { ok: true }); },
+    'GET /api/phone/report': async (req, res) => json(res, 200, { text: await report.text(VERSION, !!phone.bt.app) }),
     'GET /api/phone': (req, res) => json(res, 200, Object.assign(phone.state(), { route: routeMsg().route, config: phoneConfig() })),
     'POST /api/phone/discoverable': async (req, res) => {
         const b = await body(req);

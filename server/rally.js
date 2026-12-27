@@ -78,6 +78,7 @@ class Rally extends EventEmitter {
     setSetting(k, v) {
         if (!this._valid(k, v)) throw new Error('can\'t set ' + k + ' to ' + JSON.stringify(v));
         this.set[k] = v;
+        if (k === 'page' && this.report) { this.report = null; this.reportShut = true; }       // the trip's grades were in front of it
         try { fs.writeFileSync(this.file, JSON.stringify(this.set, null, 1)); } catch (e) { this.emit('log', 'warn', 'settings not saved: ' + e.message); }
         this.emit('settings', this.settings);
     }

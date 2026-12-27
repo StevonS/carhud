@@ -1,5 +1,13 @@
 # Changelog
 
+## RallyHUD 1.14.0 / app 5.2
+- **Bluetooth**: the Pi's Wi-Fi stays quiet while a phone is connected. Both share one antenna, and looking for home Wi-Fi every minute, or restarting the hotspot every 5 minutes for it, could cost the phone its connection. It looks every 10 minutes then, and every minute again once Bluetooth is free.
+- After a bad drop the Pi's Bluetooth helper could lock up and let no phone in until a restart. Fixed.
+- If the app doesn't come back, the Pi switches its Bluetooth radio off and on; if the chip stopped answering, it starts the driver again.
+- Changing the page closes the trip's grades on a parked HUD; before, they stayed in front and the tap seemed to do nothing.
+- The app says so when Bluetooth is connected but the HUD doesn't answer, and a tap no longer waits behind other messages.
+- **Copy the connection report** in the app (Setup → Bluetooth) has the Pi's side too, and `carhud bluetooth` keeps its history over restarts.
+
 ## RallyHUD 1.13.2 / app 5.1
 - Setting a route no longer restarts the HUD. It happened when the car wasn't on a street the map knows, such as a driveway or a car park, and looked like "no connection to the Pi".
 - The Pi sent the whole route again with every position, which slowed Bluetooth down a lot. It's sent once now.
