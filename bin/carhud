@@ -386,6 +386,7 @@ async function btCheck() {
     try {
         const p = await get('/api/phone'), bt = p.bt || {};
         line(bt.available, 'CarHUD Bluetooth helper: ' + (bt.available ? 'running' : 'not running'), bt.error || 'see: carhud log | grep -i bluetooth');
+        if (bt.available) line(!!bt.adapter, 'the helper sees the adapter: ' + (bt.adapter ? 'yes' : 'no'), 'sudo systemctl restart carhud');
         if (bt.error) console.log('  last problem: ' + bt.error);
         if (p.lastPair) console.log('  last pairing: ' + p.lastPair.name + (p.lastPair.done ? (p.lastPair.ok ? ' (paired)' : ' (failed)') : ' (in progress)'));
         (bt.devices || []).forEach((d) => console.log('  paired: ' + d.name + ' ' + d.address + (d.connected ? ' (connected)' : '')));

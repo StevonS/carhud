@@ -1,5 +1,8 @@
 # Changelog
 
+## RallyHUD 1.6.1
+- Fixed: "No Bluetooth adapter found" when pairing, although Bluetooth was running. After the Bluetooth service restarted (an update does that), the HUD kept asking the old one. It now finds the adapter by itself within a few seconds.
+
 ## RallyHUD 1.6.0
 - Version numbers: in the Android app (3.1, which also says when a newer one is available), on the HUD for 10 seconds after it starts, on the phone page, and `carhud version`.
 

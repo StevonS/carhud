@@ -382,7 +382,6 @@ class AppLine(dbus.service.Object):
 class Bt:
     def __init__(self, bus):
         self.bus = bus
-        self.om = dbus.Interface(bus.get_object(BLUEZ, '/'), OM)
         self.adapter = None
         self.devices = {}      # path -> Device1 props (+ battery)
         self.players = {}      # path -> MediaPlayer1 props
@@ -397,21 +396,35 @@ class Bt:
         self.recent, self.app_users = self.load_recent()
         self.reconnecting = False
         self.window_until = 0
+        self.moaned = None
+        self.ticking = False
         bus.add_signal_receiver(self.on_added, 'InterfacesAdded', OM, BLUEZ)
         bus.add_signal_receiver(self.on_removed, 'InterfacesRemoved', OM, BLUEZ)
         bus.add_signal_receiver(self.on_changed, 'PropertiesChanged', PROPS, BLUEZ, path_keyword='path')
         bus.add_signal_receiver(self.on_owner, 'NameOwnerChanged', 'org.freedesktop.DBus', arg0=BLUEZ)
 
     # ---------- startup ----------
+    def look(self):
+        """Runs every 3 s: no adapter (yet, or since Bluetooth restarted)? See if there's one now."""
+        if not self.adapter:
+            self.setup()
+        return True
+
+    def moan(self, text):
+        if text != self.moaned:
+            self.moaned = text
+            log('warn', text)
+
     def setup(self):
         try:
-            objs = self.om.GetManagedObjects()
+            # asked for afresh each time: a kept one still points at the Bluetooth service from before a restart
+            objs = dbus.Interface(self.bus.get_object(BLUEZ, '/'), OM).GetManagedObjects()
         except dbus.exceptions.DBusException as e:
-            log('warn', 'BlueZ not running (%s); waiting for it' % e.get_dbus_name())
+            self.moan('BlueZ not running (%s); waiting for it' % e.get_dbus_name())
             return False
         adapters = sorted(str(p) for p, i in objs.items() if ADAPTER in i)
         if not adapters:
-            log('warn', 'no Bluetooth adapter; waiting for one')
+            self.moan('no Bluetooth adapter; waiting for one')
             return False
         self.adapter = next((a for a in adapters if WANT_ADAPTER and a.endswith('/' + WANT_ADAPTER)), adapters[0])
         for p, i in objs.items():
@@ -447,9 +460,13 @@ class Bt:
             log('warn', 'the Android app can only use Wi-Fi: %s' % e)
         self.advertise()
         log('info', 'ready on %s as "%s"' % (self.adapter.split('/')[-1], NAME))
+        self.moaned = None
+        self.reconnecting = False
         self.emit()
-        GLib.timeout_add_seconds(RECONNECT_EVERY, self.reconnect_tick)
-        GLib.timeout_add(1000, self.position_tick)
+        if not self.ticking:
+            self.ticking = True
+            GLib.timeout_add_seconds(RECONNECT_EVERY, self.reconnect_tick)
+            GLib.timeout_add(1000, self.position_tick)
         GLib.timeout_add_seconds(2, lambda: self.reconnect_tick() and False)
         return True
 
@@ -473,7 +490,7 @@ class Bt:
             log('info', 'BlueZ started')
             self.devices.clear(); self.players.clear(); self.transports.clear(); self.chars.clear(); self.ancs.clear()
             self.adv_on = False
-            GLib.timeout_add_seconds(1, lambda: self.setup() and False)
+            GLib.timeout_add_seconds(1, lambda: self.look() and False)      # look() goes on every few seconds if it's too early
         elif old and not new:
             log('warn', 'BlueZ stopped')
             self.adapter = None
@@ -689,6 +706,7 @@ class Bt:
         try:
             if t == 'discoverable':
                 secs = int(m.get('seconds', 180))
+                self.look()
                 if not self.adapter:
                     return log('error', 'no Bluetooth adapter, so phones cannot find the Pi (is Bluetooth blocked? try: carhud phone --check)')
                 self.window_until = time.time() + secs if m.get('on', True) else 0
@@ -743,13 +761,9 @@ def main():
     bt = Bt(bus)
     loop = GLib.MainLoop()
 
-    def try_setup():
-        if bt.adapter:
-            return False
-        return not bt.setup()      # keep retrying every 5 s until there is an adapter
     if not bt.setup():
         out({'t': 'state', 'adapter': None, 'devices': [], 'media': None, 'volume': None})
-        GLib.timeout_add_seconds(5, try_setup)
+    GLib.timeout_add_seconds(3, bt.look)
 
     buf = {'s': ''}
 

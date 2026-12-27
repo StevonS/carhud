@@ -168,6 +168,10 @@ def main():
     check(h.wait(lambda m: m['t'] == 'log' and 'app disconnected' in m['text']) is not None, 'notices the app going away')
     h.p.stdin.close(); h.p.wait(5)
     time.sleep(0.3)
+    try:                                              # the first helper may have connected the phone already: start clean
+        dbus.Interface(bus.get_object('org.bluez', DEV), 'org.bluez.Device1').Disconnect()
+    except dbus.exceptions.DBusException:
+        pass
     os.unlink('/tmp/carhud-test-bt.json')             # the rest is about a phone without the app
     h = Helper(env)
     h.wait(lambda m: m['t'] == 'state' and m.get('adapter'))
@@ -273,6 +277,18 @@ def main():
     h.send({'t': 'forget', 'address': ADDR})
     st = h.wait(lambda m: m['t'] == 'state' and not m['devices'])
     check(st is not None, 'forget removes the phone')
+
+    print('Bluetooth service restarted, adapter slow to come back')
+    for wait_for_adapter, how in ((2.5, 'by itself'), (0, 'when you press Pair')):
+        server.terminate(); server.wait(5)
+        check(h.wait(lambda m: m['t'] == 'state' and not m.get('adapter')) is not None, 'notices the service stopping')
+        server, _ = dbusmock.DBusTestCase.spawn_server_template('bluez5', {}, stdout=subprocess.DEVNULL, system_bus=False)
+        mock = dbus.Interface(bus.get_object('org.bluez', '/'), 'org.bluez.Mock')
+        time.sleep(wait_for_adapter)
+        mock.AddAdapter('hci0', 'raspberrypi')
+        if not wait_for_adapter:
+            h.send({'t': 'discoverable', 'on': True, 'seconds': 60})
+        check(h.wait(lambda m: m['t'] == 'state' and m.get('adapter'), timeout=6) is not None, 'finds the adapter ' + how)
 
     h.p.terminate()
     server.terminate()
