@@ -87,6 +87,7 @@ CFG=$BOOT/config.txt
 if [ -f "$CFG" ]; then
     grep -q '^dtoverlay=vc4-kms-v3d' "$CFG" || echo 'dtoverlay=vc4-kms-v3d' >> "$CFG"
     grep -q '^display_auto_detect=1' "$CFG" || echo 'display_auto_detect=1' >> "$CFG"
+    if [ "$(python3 "$DIR/tools/bt_uart.py" "$CFG" "$(tr -d '\0' < /proc/device-tree/model 2>/dev/null || true)")" = changed ]; then touch /run/carhud-reboot; echo "Bluetooth: a slower, steadier line to the chip, from the next restart on"; fi
 fi
 if [ -f /etc/dphys-swapfile ] && ! grep -q '^CONF_SWAPSIZE=1024' /etc/dphys-swapfile; then
     sed -i 's/^#\?CONF_SWAPSIZE=.*/CONF_SWAPSIZE=1024/' /etc/dphys-swapfile
@@ -320,6 +321,10 @@ cat <<EOF
 =====================================================================
  RallyHUD $VERSION $( [ "$MODE" = update ] && echo updated || echo installed ).
 EOF
+if [ "$MODE" = update ] && [ -f /run/carhud-reboot ]; then cat <<EOF
+ Restart the Pi once for the Bluetooth change:   sudo reboot
+EOF
+fi
 if [ "$MODE" = install ]; then cat <<EOF
  Reboot to start the desktop and screens:   sudo reboot
 EOF

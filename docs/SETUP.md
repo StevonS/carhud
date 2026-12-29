@@ -423,6 +423,7 @@ If a route is also running in RallyHUD, the HUD shows whichever was started last
 | HUD display blank | No power to its USB port, or HDMI not detected | Check 5 V at the display; run `carhud screens` |
 | HUD reads backwards | Mirror not set | Screens card: tick Mirror (and Flip if upside down) |
 | Double image on the windshield | No HUD film | Fit the film where the display reflects |
+| Bluetooth keeps dropping, and `carhud bluetooth` counts broken Bluetooth messages or power dips | The Pi 3 Model B loses bytes from its Bluetooth chip when it's busy or its power dips | Fix the power first: a 5 V supply good for 2.5 A or more, with a short, thick micro-USB cable, and the screen on its own supply. The update also slows that line down (`krnbt_baudrate` in `config.txt`; restart the Pi once) |
 | OBD readings keep dropping | Weak power to the Pi, a loose plug, or the adapter | They come back by themselves within seconds. `carhud bluetooth` shows power, USB and OBD trouble with the times |
 | `obd: … UNABLE TO CONNECT` | Car off, or the adapter can't find the protocol | Engine on; set `OBD_PROTOCOL=6`, then `carhud restart` |
 | Phone can't join the hotspot | Old saved network on the phone | Forget the CarHUD network on the phone, join again; check `carhud wifi log` |

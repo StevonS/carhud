@@ -44,10 +44,19 @@ class Report {
             'OBD:         ' + (obd || 'off'),
             'Power:       ' + (isNaN(t) ? 'unknown' : t & 1 ? 'TOO LOW RIGHT NOW: the supply or cable is too weak' : t & 0x10000 ? 'was TOO LOW since the Pi started: the supply or cable is too weak' : 'fine since the Pi started'),
             'Hotspot:     ' + (fs.existsSync('/run/carhud/hotspot') ? 'on' : 'off'),
-            'Radio, USB:  ' + (errors.length ? errors.length + ' errors since the Pi started, the last ones:\n  ' + errors.slice(-8).join('\n  ') : 'no errors seen'),
+            'Bluetooth:   its line runs at ' + (lineSpeed() || 'an unknown speed') + (fs.existsSync('/run/carhud-reboot') ? '; RESTART THE PI for the new speed' : ''),
+            'Radio, USB:  ' + (errors.length ? kinds(errors) + ' since the Pi started, the last ones:\n  ' + errors.slice(-6).join('\n  ') : 'no errors seen'),
             'What happened:', ...inOrder(own, wifi).slice(-90).map((l) => '  ' + l)].join('\n');
     }
 }
+/** what the kernel complained about, counted; and per minute, so a short drive and a long one compare */
+function kinds(a) {
+    const n = { 'broken Bluetooth messages': /reassembly/i, 'Bluetooth timeouts': /hci\d.*timeout/i, 'power dips': /under-?voltage/i }, out = []; let rest = a.length;
+    for (const k in n) { const c = a.filter((l) => n[k].test(l)).length; if (c) { out.push(c + ' ' + k); rest -= c; } }
+    if (rest > 0) out.push(rest + ' other errors'); return out.join(', ') + ' (' + (a.length / Math.max(1, os.uptime() / 60)).toFixed(1) + ' a minute)';
+}
+/** between the Pi and its own Bluetooth chip, in bits a second */
+function lineSpeed() { try { return fs.readFileSync('/proc/device-tree/soc/serial@7e201000/bluetooth/max-speed').readUInt32BE(0); } catch (e) { return 0; } }
 const mins = (s) => (s < 90 ? s + ' seconds' : Math.round(s / 60) + ' minutes');
 /** both logs as one, run by run, and by the seconds since each start: the clock jumps back when the Pi was off */
 function inOrder(...logs) {
@@ -61,4 +70,4 @@ function inOrder(...logs) {
 function read(f) { try { return fs.readFileSync(f, 'utf8'); } catch (e) { return ''; } }
 function run(c, a) { return new Promise((r) => execFile(c, a, { timeout: 5000, maxBuffer: 2e7 }, (e, out) => r(String(out || '')))); }
 function stamp(d) { const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()); }
-module.exports = { Report, inOrder };
+module.exports = { Report, inOrder, kinds };

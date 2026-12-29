@@ -1,5 +1,9 @@
 # Changelog
 
+## RallyHUD 1.17.0
+- **Bluetooth on a Pi 3 Model B**: the line between the Pi and its own Bluetooth chip runs slower (460800), because this board has no flow control on it and loses bytes when it's busy. A real drive showed 4,310 broken messages in 21 minutes, with the phone dropping out along with them. The update puts one line in `config.txt` (the old file stays next to it as `config.txt.before-rallyhud`) and asks for one restart.
+- The connection report counts what went wrong by kind and per minute, and shows the line's speed.
+
 ## RallyHUD 1.16.2
 - The connection report tells when the Pi itself stopped: how long each run lasted, whether it was shut down or just cut off, and how power, heat, Bluetooth and OBD were at the last moment. A Pi that loses power looks like Bluetooth and OBD dropping out together.
 - Its lines are in the right order now, also when the Pi's clock jumped back while it was off.
