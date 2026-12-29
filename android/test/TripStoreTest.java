@@ -13,7 +13,8 @@ import org.json.*;
 public class TripStoreTest {
     static boolean away; static int calls; static Set<String> asked = new TreeSet<>();
     static TripStore.Pi pi(String host) {
-        final HudClient c = new HudClient(host); final HudClient.Opener o = u -> (HttpURLConnection) u.openConnection(Proxy.NO_PROXY);
+        final HudClient c = new HudClient(host);
+        if (System.getenv("BT") != null) try { final Socket s = new Socket("127.0.0.1", Integer.parseInt(System.getenv("BT"))); c.tunnel = new Tunnel(s.getInputStream(), s.getOutputStream(), s); System.out.println("over Bluetooth"); } catch (IOException e) { throw new RuntimeException(e); } final HudClient.Opener o = u -> (HttpURLConnection) u.openConnection(Proxy.NO_PROXY);
         return (m, p, b, ms) -> { calls++; asked.add(p.replaceAll("\\?id=.*", "")); if (away) throw new IOException("away"); return c.trips(o, m, p, b, ms); };
     }
     static void ok(String what, boolean b) { System.out.println((b ? "ok      " : "FAILED  ") + what); if (!b) System.exit(1); }

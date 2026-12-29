@@ -62,6 +62,8 @@ public class HudClient {
     /** Google Maps' notification, already as JSON; null = it stopped navigating */
     /** the trip so far or the last one, with its grades, as JSON */
     public String trip(Opener o) throws IOException { return call(o, "GET", "/api/trips/report", null); }
+    /** the car right now: readings and tips, as JSON */
+    public String live(Opener o) throws IOException { Tunnel t = line(); return t != null ? t.call("GET", "/api/live", null, 3000) : wifi(o, "GET", "/api/live", null); }
     /** the recorded trips, for TripStore */
     public String trips(Opener o, String method, String path, String body, int ms) throws IOException { Tunnel t = line(); return t != null ? t.call(method, path, body, ms) : wifi(o, method, path, body); }
     public String maps(Opener o, String json) throws IOException { return call(o, "POST", "/api/phone/gmaps", json == null ? "{\"end\":true}" : json); }

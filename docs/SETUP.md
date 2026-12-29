@@ -351,7 +351,14 @@ A hotspot you start with `carhud wifi hotspot` stays until its time is up, `carh
 
 With wireless Android Auto, don't let the phone join CarHUD by itself: it needs its Wi-Fi for the car. Forget the network on the phone after using it, or turn off auto-connect for it.
 
+### Live readings and tips
+
+**Live readings and tips** in the app (or `http://carhud.local/live`) shows the car right now: temperatures, boost, fuel use, battery and more, each with what it means, and the most important tip on top. In Android Auto it's the **Live** tab. Android Auto only lets this kind of app show lists, so there it's rows that refresh every couple of seconds; tap one for what it means and the highest value of the drive.
+
 ### Trips
+
+The app keeps its own copy of every trip, so Trips opens with the Pi switched off. While you drive it copies the trip so far every minute or two; the finished trip replaces it the next time the HUD is connected. Older trips are copied one by one while connected. Deleting a trip in the app deletes it on the Pi too; deleting it in a browser leaves the phone's copy. Removing the app removes its copies.
+
 
 Every drive records itself. It starts with the engine and ends two minutes after it stops, or when the Pi loses power. Open **Trips** in the RallyHUD app, or `http://carhud.local/trips` on a computer.
 

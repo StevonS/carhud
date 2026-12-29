@@ -1,5 +1,10 @@
 # Changelog
 
+## RallyHUD 1.15.0 / app 6.0
+- **Trips are kept on the phone too.** The Trips page is part of the app now and opens without the Pi. The trip you're driving is copied along the way, because the Pi loses its power with the key.
+- **Live readings and tips**: a new page in the app, a **Live** tab in Android Auto, and `/live` in a browser. The readings with what they mean, and what to do about them.
+- `docs/PI-SESSION.md`: a brief for making the Pi start faster, for a session that can reach the Pi.
+
 ## RallyHUD 1.14.1
 - **OBD comes back by itself.** After a few seconds without answers the HUD could give up on every reading for good while still showing "live"; now it looks for the car again after 3 seconds, and a reading that failed is tried again after half a minute.
 - A late answer no longer shifts all the ones after it. An adapter that lost its settings in a power dip is set up again, one that hangs is opened again, and if that doesn't help its USB connection is restarted.

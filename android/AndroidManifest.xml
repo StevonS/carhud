@@ -24,6 +24,7 @@
         </activity>
         <activity android:name=".PageActivity" android:exported="false" android:label="RallyHUD" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode" />
         <activity android:name=".TripsActivity" android:exported="false" android:label="RallyHUD" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode" />
+        <activity android:name=".LiveActivity" android:exported="false" android:label="RallyHUD" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode" />
         <!-- Android Auto shows media apps you installed yourself when "Unknown sources" is on -->
         <service android:name=".CarService" android:exported="true">
             <intent-filter><action android:name="android.media.browse.MediaBrowserService" /></intent-filter>

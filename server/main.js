@@ -22,6 +22,7 @@ const { query: roadQuery, fromOverpass } = require('./roads');
 const { haversine } = require('./phone/nav');
 const { Saved } = require('./saved');
 const { Trips } = require('./trips');
+const { Live } = require('./live');
 const { Elm327 } = require('./obd/elm327');
 const { Derive } = require('./obd/derive');
 const https = require('https');
@@ -141,6 +142,19 @@ const savedRoutes = new Saved(path.join(DATA_DIR, 'routes'));
 /* every drive is recorded: only what the car and the phone really say, never the demo or a pretend drive */
 const trips = cfg.on('TRIP_RECORD') ? new Trips(path.join(DATA_DIR, 'trips'), { log, version: VERSION, limits: () => ({ redline: rally.set.redline, coolantMax: rally.set.coolantMax, oilMax: rally.set.oilMax }), rated: { city: Number(cfg.FUEL_CITY) || 12.7, highway: Number(cfg.FUEL_HIGHWAY) || 9.4, boost: Number(cfg.BOOST_MAX) || null } }) : null;
 let tripTicks = 0;
+/* the car right now, for the app's Live page and Android Auto */
+const live = new Live(); let advice = { at: -1e9, items: [] };
+setInterval(() => {
+    const now = Date.now(), car = obd.state === 'live', o = {}; if (car) Object.keys(obd.values).forEach((k) => { if (now - (obd.stamps[k] || 0) < 20000) o[k] = obd.values[k]; });
+    const speed = car && typeof obdHud.speed === 'number' ? obdHud.speed : phone.gpsFresh() ? phone.gps.speed : null;
+    live.tick(process.uptime(), car, o, car ? obdHud : {}, typeof speed === 'number' ? speed * (1 + rally.set.speedTrim / 100) : null);
+}, 1000);
+function liveNow() {
+    if (trips && process.uptime() - advice.at > 300) advice = { at: process.uptime(), items: trips.care().items };
+    const t = trips && trips.state(), r = t && trips.report(), mins = t ? Math.round(t.duration / 60) : 0;
+    return live.now(obd.state, { coolantMax: rally.set.coolantMax, oilMax: rally.set.oilMax, redline: rally.set.redline },
+        t && { km: (t.dist / 1000).toFixed(1), time: mins < 60 ? mins + ' min' : Math.floor(mins / 60) + ' h ' + mins % 60 + ' min', l100: t.fuel !== null && t.dist > 1000 ? t.fuel / t.dist * 1e5 : null, grade: r && r.driving ? r.grade : '' }, advice.items);
+}
 if (trips) trips.ready.then(() => setInterval(() => {
     const now = Date.now(), fresh = {}, live = obd.state === 'live';
     if (live) Object.keys(obd.values).forEach((k) => { if (now - (obd.stamps[k] || 0) < 20000) fresh[k] = obd.values[k]; });
@@ -411,6 +425,7 @@ function runDetached(cmd, args, env) {
 const UPDATE_LOG = path.join(os.tmpdir(), 'carhud-update.log');
 const routes = {
     'GET /api/state': (req, res) => json(res, 200, stateMsg()),
+    'GET /api/live': (req, res) => json(res, 200, liveNow()),
     'GET /api/values': (req, res) => json(res, 200, { source: state.source, hud: rally.values, obd: obd.values, derived: obdHud, ratio: derive.ratio }),
     'GET /api/obd': (req, res) => json(res, 200, obd.snapshot()),
     /* learning the gear ratios by driving (carhud gears learn) */
@@ -663,6 +678,7 @@ const handler = async (req, res) => {
         if (url === '/') return sendFile(req, res, path.join(ROOT, 'web', 'index.html'));
         if (url === '/hud') return sendFile(req, res, path.join(ROOT, 'web', 'hud.html'));
         if (url === '/screen') return sendFile(req, res, path.join(ROOT, 'web', 'screen.html'));
+        if (url === '/live') return sendFile(req, res, path.join(ROOT, 'web', 'live.html'));
         if (url === '/trips') return sendFile(req, res, path.join(ROOT, 'web', 'trips.html'));
         if (url === '/debug') return sendFile(req, res, path.join(ROOT, 'web', 'debug.html'));
         if (url === '/lcd-calibrate') return sendFile(req, res, path.join(ROOT, 'web', 'lcd-calibrate.html'));

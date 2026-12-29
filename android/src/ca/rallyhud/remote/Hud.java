@@ -60,6 +60,19 @@ final class Hud implements HudClient.Opener {
     private final TripStore.Pi pi = new TripStore.Pi() { @Override public String call(String m, String path, String body, int ms) throws IOException { return client.trips(Hud.this, m, path, body, ms); } };
     /** the Pi for the Trips page, or null when it's away */
     TripStore.Pi pi() { return overBluetooth() || near && wifi != null ? pi : null; }
+    /** the car right now, for the phone's Live page and the car's screen; null when the HUD doesn't answer */
+    volatile org.json.JSONObject live; volatile boolean liveOld;
+    private final ExecutorService eyes = Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.atomic.AtomicBoolean looking = new java.util.concurrent.atomic.AtomicBoolean();
+    /** asks once, unless it's still waiting for the last answer; `then` runs on the main thread */
+    void live(final Runnable then) {
+        if (!looking.compareAndSet(false, true)) return;
+        eyes.execute(new Runnable() { @Override public void run() {
+            try { if (!reachable()) throw new IOException("away"); live = new org.json.JSONObject(client.live(Hud.this)); liveOld = false; }
+            catch (IOException e) { live = null; String m = String.valueOf(e.getMessage()); liveOld = m.endsWith("403") || m.endsWith("404"); } catch (org.json.JSONException e) { live = null; } finally { looking.set(false); }
+            ui.post(then);
+        } });
+    }
     /** brings the phone's copies up to date, in the background; does nothing while it's still busy with that */
     void syncTrips(final int most) {
         if (!reachable() || !copying.compareAndSet(false, true)) return;

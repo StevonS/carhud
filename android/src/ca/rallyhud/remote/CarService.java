@@ -11,6 +11,8 @@ import android.service.media.MediaBrowserService;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
  * What Android Auto shows. Android Auto thinks this is a music app: the "songs" are the HUD's pages, and choosing
@@ -18,8 +20,8 @@ import java.util.List;
  * with your real music app.
  */
 public class CarService extends MediaBrowserService {
-    private static final int GRID = 2;
-    private static final String ROOT = "root", TAB_PAGES = "tab_pages", TAB_MORE = "tab_more", VOICE = "voice", TIMER = "timer_reset", HEAR = "hear";
+    private static final int GRID = 2, LIST = 1;
+    private static final String ROOT = "root", TAB_PAGES = "tab_pages", TAB_MORE = "tab_more", TAB_LIVE = "tab_live", ONE = "live:", VOICE = "voice", TIMER = "timer_reset", HEAR = "hear";
     private MediaSession session;
     private Hud hud;
 
@@ -41,7 +43,7 @@ public class CarService extends MediaBrowserService {
         idle();                                                             // and never setActive(true): that's what puts an app on the player card
         refresh();
     }
-    @Override public void onDestroy() { ui.removeCallbacks(idle); session.release(); super.onDestroy(); }
+    @Override public void onDestroy() { ui.removeCallbacks(idle); ui.removeCallbacks(again); session.release(); super.onDestroy(); }
 
     /* ---------- the lists on the car's screen ---------- */
     @Override public BrowserRoot onGetRoot(String who, int uid, Bundle hints) {
@@ -49,6 +51,7 @@ public class CarService extends MediaBrowserService {
         Bundle b = new Bundle();
         b.putBoolean("android.media.browse.CONTENT_STYLE_SUPPORTED", true);
         b.putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", GRID);
+        b.putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", LIST);
         return new BrowserRoot(ROOT, b);
     }
     @Override public void onLoadChildren(String parent, Result<List<MediaItem>> result) {
@@ -56,16 +59,42 @@ public class CarService extends MediaBrowserService {
         HudClient c = hud.client;
         if (ROOT.equals(parent)) {
             l.add(item(TAB_PAGES, "Pages", null, R.drawable.tab_pages, MediaItem.FLAG_BROWSABLE));
+            l.add(item(TAB_LIVE, "Live", null, R.drawable.tab_live, MediaItem.FLAG_BROWSABLE));
             l.add(item(TAB_MORE, "Controls", null, R.drawable.tab_more, MediaItem.FLAG_BROWSABLE));
         } else if (TAB_PAGES.equals(parent)) {
             for (int i = 0; i < HudClient.PAGES.length; i++)
                 l.add(item(HudClient.PAGES[i], HudClient.NAMES[i], HudClient.PAGES[i].equals(c.page) ? "On the HUD" : null, icon(HudClient.PAGES[i]), MediaItem.FLAG_PLAYABLE));
+        } else if (TAB_LIVE.equals(parent)) {
+            live(l); ui.removeCallbacks(again); ui.postDelayed(again, hud.live == null ? 1000 : 2000);
+        } else if (parent.startsWith(ONE)) {
+            about(l, parent.substring(ONE.length()));
         } else if (TAB_MORE.equals(parent)) {
             l.add(item(VOICE, c.voice ? "Turn voice off" : "Turn voice on", "Co-driver", R.drawable.voice, MediaItem.FLAG_PLAYABLE));
             l.add(item(HEAR, "Hear the voice", "Co-driver", R.drawable.hear, MediaItem.FLAG_PLAYABLE));
             l.add(item(TIMER, "Reset timer", "Trip", R.drawable.timer, MediaItem.FLAG_PLAYABLE));
         }
         result.sendResult(l);
+    }
+    /* The car right now, as rows: the first is the most important tip, then the readings, always in the same order so
+     * nothing jumps about. Android Auto asks for the list again after notifyChildrenChanged, but only while it's on the
+     * screen; so the asking stops by itself when you go to another tab. Rows open an explanation instead of "playing". */
+    private final Runnable again = new Runnable() { @Override public void run() { hud.live(new Runnable() { @Override public void run() { notifyChildrenChanged(TAB_LIVE); } }); } };
+    private void live(List<MediaItem> l) {
+        JSONObject j = hud.live; JSONArray tips = j == null ? null : j.optJSONArray("tips"), items = j == null ? null : j.optJSONArray("items");
+        if (tips == null || tips.length() == 0) { l.add(row("tip", hud.liveOld ? "The HUD needs an update" : "Looking for the HUD", hud.liveOld ? "Run carhud update on the Pi" : "Live readings come back by themselves", "off")); return; }
+        JSONObject t = tips.optJSONObject(0); l.add(row("tip", t.optString("title"), t.optString("text"), t.optString("level")));
+        for (int i = 0; items != null && i < items.length(); i++) { JSONObject r = items.optJSONObject(i); l.add(row(r.optString("id"), r.optString("name") + "  " + r.optString("value") + " " + r.optString("unit"), r.optString("word"), r.optString("level"))); }
+    }
+    private MediaItem row(String id, String title, String sub, String level) { return item(ONE + id, title, sub, level.equals("act") || level.equals("watch") ? R.drawable.live_warn : level.equals("cold") ? R.drawable.live_cold : level.equals("ok") ? R.drawable.live_ok : R.drawable.tab_live, MediaItem.FLAG_BROWSABLE); }
+    private void about(List<MediaItem> l, String id) {
+        JSONObject j = hud.live; if (j == null) { live(l); return; }
+        JSONArray a = j.optJSONArray(id.equals("tip") ? "tips" : "items");
+        for (int i = 0; a != null && i < a.length(); i++) {
+            JSONObject r = a.optJSONObject(i);
+            if (id.equals("tip")) l.add(row("tip", r.optString("title"), r.optString("text"), r.optString("level")));
+            else if (id.equals(r.optString("id"))) { l.add(row(id, r.optString("word"), r.optString("text"), r.optString("level"))); if (!r.isNull("top")) l.add(row(id, "Highest " + r.optString("top") + " " + r.optString("unit"), "Since the engine started", "off")); }
+        }
+        if (l.isEmpty()) live(l);
     }
     private MediaItem item(String id, String title, String sub, int icon, int flag) {
         return new MediaItem(new MediaDescription.Builder().setMediaId(id).setTitle(title).setSubtitle(sub).setIconUri(uri(icon)).build(), flag);
