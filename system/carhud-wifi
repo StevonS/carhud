@@ -27,7 +27,7 @@ SELF=$(readlink -f "$0")
 [ "$(id -u)" = 0 ] || exec sudo "$SELF" "$@"
 CONF=${CARHUD_CONF:-/etc/carhud.conf}
 conf_get() { sed -n "s/^$1=//p" "$CONF" 2>/dev/null | tail -n1 | sed -e 's/\r$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; }
-log() { [ "$(stat -c %s "$LOG" 2>/dev/null || echo 0)" -gt 500000 ] && { tail -n 1500 "$LOG" > "$LOG.new"; mv "$LOG.new" "$LOG"; }; echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
+log() { [ "$(stat -c %s "$LOG" 2>/dev/null || echo 0)" -gt 500000 ] && { tail -n 1500 "$LOG" > "$LOG.new"; mv "$LOG.new" "$LOG"; }; echo "$(date '+%F %T') [$(cut -c1-4 /proc/sys/kernel/random/boot_id) up $(cut -d. -f1 /proc/uptime) s] $*" | tee -a "$LOG"; }
 wifi_if() { nmcli -t -f DEVICE,TYPE device | awk -F: '$2=="wifi"{print $1; exit}'; }
 # the Wi-Fi network in use; joined for real, not still trying (names can hold colons, so count from the end)
 active() { nmcli -t -e no -f NAME,TYPE,STATE connection show --active | awk -F: '$NF=="activated" && $(NF-1) ~ /wireless/ {sub(/:[^:]*:[^:]*$/, ""); print; exit}'; }

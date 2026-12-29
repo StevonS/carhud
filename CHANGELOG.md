@@ -1,5 +1,9 @@
 # Changelog
 
+## RallyHUD 1.16.2
+- The connection report tells when the Pi itself stopped: how long each run lasted, whether it was shut down or just cut off, and how power, heat, Bluetooth and OBD were at the last moment. A Pi that loses power looks like Bluetooth and OBD dropping out together.
+- Its lines are in the right order now, also when the Pi's clock jumped back while it was off.
+
 ## RallyHUD 1.16.1
 - The HUD's picture opens up to 2 seconds sooner at start: it checks four times a second whether the HUD is ready, not every 2 seconds.
 

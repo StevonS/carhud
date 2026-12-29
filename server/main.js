@@ -69,6 +69,7 @@ const BUILD = VERSION + '-' + gitHead(ROOT) + '-' + Date.now().toString(36);    
 const DATA_DIR = cfg.DATA_DIR;
 fs.mkdirSync(DATA_DIR, { recursive: true });
 report = new (require('./phone/report').Report)(DATA_DIR);
+report.began();
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const MANUAL_DEFAULTS = { rpm: 900, speed: 0, gear: 0, oil: 95, coolant: 90, boost: 0, gLong: 0, gLat: 0, torque: 0, pedal: 0, knock: 0, fuel: 120, afr: 14.7, burn: 8 };
 let saved = {};
@@ -142,6 +143,7 @@ const savedRoutes = new Saved(path.join(DATA_DIR, 'routes'));
 /* every drive is recorded: only what the car and the phone really say, never the demo or a pretend drive */
 const trips = cfg.on('TRIP_RECORD') ? new Trips(path.join(DATA_DIR, 'trips'), { log, version: VERSION, limits: () => ({ redline: rally.set.redline, coolantMax: rally.set.coolantMax, oilMax: rally.set.oilMax }), rated: { city: Number(cfg.FUEL_CITY) || 12.7, highway: Number(cfg.FUEL_HIGHWAY) || 9.4, boost: Number(cfg.BOOST_MAX) || null } }) : null;
 let tripTicks = 0;
+const alive = () => report.beat({ app: !!phone.bt.app, obd: obd.state }); setInterval(alive, 20000); setTimeout(alive, 3000);
 /* the car right now, for the app's Live page and Android Auto */
 const live = new Live(); let advice = { at: -1e9, items: [] };
 setInterval(() => {
@@ -777,7 +779,7 @@ if (tlsServer) ws.attach(tlsServer, (u) => u.split('?')[0] === '/ws', onWs);
 server.on('error', (e) => { log('error', 'http server: ' + e.message); process.exit(1); });
 
 async function shutdown() {
-    log('info', 'stopping');
+    log('info', 'stopping'); report.ended();
     if (trips) trips.stop();
     obd.stop();
     phone.stop();
