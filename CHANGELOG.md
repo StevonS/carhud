@@ -1,5 +1,8 @@
 # Changelog
 
+## RallyHUD 1.16.1
+- The HUD's picture opens up to 2 seconds sooner at start: it checks four times a second whether the HUD is ready, not every 2 seconds.
+
 ## RallyHUD 1.16.0
 - **Wi-Fi rests while the app is on Bluetooth.** Not just less searching: the hotspot goes off too, since both share one antenna. It's back two minutes after the app is gone. A network the Pi has joined, like home, stays on, and so does a hotspot somebody is using. `PHONE_AP_REST=0` turns this off.
 
