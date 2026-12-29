@@ -4,7 +4,7 @@ and so on share one small world, and `sleep` moves its clock, so half an hour ta
 import json, os, shutil, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, '..', 'system', 'carhud-wifi')
-TOOLS = 'nmcli iw ip systemctl systemd-run journalctl rfkill dmesg sleep hostapd dnsmasq timeout'.split()
+TOOLS = 'nmcli iw ip systemctl systemd-run journalctl rfkill dmesg sleep hostapd dnsmasq timeout curl'.split()
 
 
 def tool(name, a):
@@ -29,7 +29,7 @@ def tool(name, a):
                 os.makedirs(hci)
             elif not w['bt'] and os.path.exists(hci):
                 os.rmdir(hci)
-            w['line'].append('home' if w['on'] == 'home' else 'ap' if w['hostapd'] else '-')
+            w['line'].append('home' if w['on'] == 'home' else 'ap' if w['hostapd'] else '-' if w['managed'] or w['up'] else 'quiet')
         open(w['uptime'], 'w').write('%d.00 0\n' % w['t'])
     if name == 'sleep':
         if a[0] == 'infinity':
@@ -39,6 +39,11 @@ def tool(name, a):
         if w['t'] >= w['end']:
             json.dump(w, open(W, 'w'))
             os.kill(int(open(W + '.pid').read()), 9)
+    elif name == 'curl':
+        out = '' if w['deaf'] else '{"app":%s,"moving":%s}' % (str(w['app']).lower(), str(w['moving']).lower())
+    elif name == 'ip':
+        if 'link set' in s:
+            w['up'] = a[-1] == 'up'
     elif name == 'timeout':
         os.execvp(a[1], a[1:])
     elif name == 'nmcli':
@@ -71,7 +76,7 @@ def tool(name, a):
         elif 'scan' in a:
             w['scans'] += 1
             tick(2)
-            if w['hostapd'] and w['noscan']:
+            if not w['up'] or w['hostapd'] and w['noscan']:
                 rc = 240
             else:
                 name_ = '' if w['hidden'] and "Bob's caf\u00e9" not in a else "Bob's caf\\xc3\\xa9"
@@ -110,7 +115,7 @@ def run(end, plan=(), conf='', cmd='watch', manual=False, **kw):
         open(p, 'w').write('#!/bin/sh\nexec %s %s --tool %s "$@"\n' % (sys.executable, os.path.abspath(__file__), t))
         os.chmod(p, 0o755)
     w = dict(t=0, end=end, plan=list(plan), home=None, on=None, managed=True, hostapd=False, dhcp=False, reg='CA', guests=0, scans=0, noscan=False, hidden=False, refuse=False, lazy=False,
-             broken=0, wlan=0, bt=False, line=[], uptime=d + '/uptime', conf='')
+             broken=0, wlan=0, bt=False, app=False, moving=False, deaf=False, up=True, line=[], uptime=d + '/uptime', conf='')
     w.update(kw)
     json.dump(w, open(d + '/world', 'w'))
     open(d + '/uptime', 'w').write('0.00 0\n')
@@ -175,6 +180,29 @@ if __name__ == '__main__':
     ok('  soon after the phone has gone: as before', first(w, 'home', 600) < 1000, w)
     w = run(900, bt=True, broken=99)
     ok('  a hotspot that keeps failing: two tries, then not at Bluetooth\'s cost', w['log'].count('hotspot FAILED') == 2, w)
+    on, off = {'bt': True, 'app': True, 'moving': True}, {'bt': False, 'app': False}
+    w = run(1500, [(200, on)])
+    ok('the app is on Bluetooth: Wi-Fi goes quiet, and looks for nothing while driving', first(w, 'quiet', 200) < 250 and set(w['line'][260:]) == {'quiet'} and w['log'].count('rests') == 1, w)
+    w = run(600, [(10, on)])
+    ok('  connected before the hotspot was needed: it never starts', 'ap' not in w['line'] and w['line'][-1] == 'quiet', w)
+    w = run(1200, [(10, on), (600, off)])
+    ok('  the app is gone: the hotspot is back in about 2 minutes', 700 < first(w, 'ap', 600) < 760 and w['line'][-1] == 'ap', w)
+    w = run(1200, [(10, on), (600, off), (660, on)])
+    ok('  gone for a minute: stays quiet, nothing gets in the way of reconnecting', set(w['line'][100:]) == {'quiet'}, w)
+    w = run(1500, [(10, on), (600, {'home': -45}), (900, {'moving': False})])
+    ok('  home, driving: not looked for; parked: joined within 5 minutes', set(w['line'][100:900]) == {'quiet'} and first(w, 'home', 900) < 1250 and w['line'][-1] == 'home', w)
+    w = run(600, [(100, on)], home=-45)
+    ok('  on home Wi-Fi: left alone', set(w['line'][20:]) == {'home'}, w)
+    w = run(900, [(200, dict(on, guests=1)), (600, {'guests': 0})])
+    ok('  somebody is on the hotspot: not until they leave', set(w['line'][200:600]) == {'ap'} and w['line'][-1] == 'quiet', w)
+    w = run(900, [(200, on), (400, {'deaf': True}), (500, {'deaf': False})])
+    ok('  the HUD restarts: nothing changes', set(w['line'][260:]) == {'quiet'}, w)
+    w = run(1200, [(200, on), (400, {'deaf': True})])
+    ok('  the HUD never answers again: Wi-Fi is back, so there is a way in', 650 < first(w, 'ap', 400) < 780, w)
+    w = run(700, [(200, on)], conf='PHONE_AP_REST=0\n')
+    ok('  PHONE_AP_REST=0: the hotspot stays', set(w['line'][200:]) == {'ap'}, w)
+    w = run(700, [(200, on)], conf='PHONE_AP=on\n')
+    ok('  PHONE_AP=on: too', set(w['line'][200:]) == {'ap'}, w)
     w = run(700, broken=2)
     ok('the hotspot fails twice: keeps trying until it works', w['line'][-1] == 'ap' and first(w, 'ap') < 400 and 'trying again' in w['log'], w)
     w = run(400, [(200, {'hostapd': False})])

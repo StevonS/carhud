@@ -315,7 +315,7 @@ After that nothing needs doing: getting in the car connects both. Planning a rou
 
 In the app, open **Setup**, tap **Let it keep running** and allow it. Some phones have their own list too (Samsung: Settings → Battery → Background usage limits → Never sleeping apps → add RallyHUD).
 
-**If the connection still drops:** the app shows the last connections and why each one ended (**Setup → Bluetooth → If it keeps dropping**). **Copy the connection report** there adds the Pi's side (also `carhud bluetooth`): what the Wi-Fi was doing at that moment, radio errors and low power. The Pi 3's Wi-Fi and Bluetooth share one antenna, so while a phone is on Bluetooth the Pi looks for home Wi-Fi only every 10 minutes and leaves the hotspot alone. A weak USB supply is a common cause: a Pi 3 wants 5 V and 2.5 A.
+**If the connection still drops:** the app shows the last connections and why each one ended (**Setup → Bluetooth → If it keeps dropping**). **Copy the connection report** there adds the Pi's side (also `carhud bluetooth`): what the Wi-Fi was doing at that moment, radio errors and low power. The Pi 3's Wi-Fi and Bluetooth share one antenna, so while the app is on Bluetooth the Pi's own Wi-Fi rests. A weak USB supply is a common cause: a Pi 3 wants 5 V and 2.5 A.
 
 **With a cable.** Plug the phone into the car's USB port with a cable that carries data, turn off Wireless Android Auto, and join the CarHUD Wi-Fi if you don't use Bluetooth.
 
@@ -345,6 +345,7 @@ The Pi takes care of this by itself, all the time:
 - **A Wi-Fi network it knows is there:** it uses that. A phone hotspot with your home network's name and password counts as home.
 - **None is there for about 45 seconds:** it starts its own hotspot, **CarHUD**. `carhud wifi` shows the password, `carhud wifi password` changes it. Join it and open `http://10.42.0.1/`, or `ssh` to `10.42.0.1`.
 - **While the hotspot runs,** it looks for a known network once a minute and switches to it. If somebody is using the hotspot, they get 5 minutes first.
+- **While the RallyHUD app is on Bluetooth,** Wi-Fi rests: no hotspot and no searching, because both use the same antenna. Two minutes after the app is gone the hotspot is back. A network the Pi has joined stays on, so `ssh` at home keeps working. Parked, it looks for a known network every 5 minutes. `PHONE_AP_REST=0` in `/etc/carhud.conf` turns this off.
 - **If joining fails,** the hotspot comes back and it tries again 5 minutes later.
 
 A hotspot you start with `carhud wifi hotspot` stays until its time is up, `carhud wifi home`, or a restart. `carhud wifi log` shows every switch and why. `PHONE_AP=` in `/etc/carhud.conf` can be `auto`, `on` (always the hotspot) or `off`.

@@ -506,6 +506,7 @@ const routes = {
     },
     'POST /api/obd/reconnect': (req, res) => { obd.reconnect(); json(res, 200, { ok: true }); },
     'GET /api/phone/report': async (req, res) => json(res, 200, { text: await report.text(VERSION, !!phone.bt.app, obd.state + (obd.detail ? ' (' + obd.detail + ')' : '') + (obd.info.volts ? ', ' + obd.info.volts + ' V' : '')) }),
+    'GET /api/phone/link': (req, res) => { const v = obd.state === 'live' && obdHud.speed || phone.gpsFresh() && phone.gps.speed || 0; json(res, 200, { app: !!phone.bt.app, moving: v > 3 }); },
     'GET /api/phone': (req, res) => json(res, 200, Object.assign(phone.state(), { route: routeMsg().route, config: phoneConfig() })),
     'POST /api/phone/discoverable': async (req, res) => {
         const b = await body(req);

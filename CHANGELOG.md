@@ -1,5 +1,8 @@
 # Changelog
 
+## RallyHUD 1.16.0
+- **Wi-Fi rests while the app is on Bluetooth.** Not just less searching: the hotspot goes off too, since both share one antenna. It's back two minutes after the app is gone. A network the Pi has joined, like home, stays on, and so does a hotspot somebody is using. `PHONE_AP_REST=0` turns this off.
+
 ## RallyHUD 1.15.0 / app 6.0
 - **Trips are kept on the phone too.** The Trips page is part of the app now and opens without the Pi. The trip you're driving is copied along the way, because the Pi loses its power with the key.
 - **Live readings and tips**: a new page in the app, a **Live** tab in Android Auto, and `/live` in a browser. The readings with what they mean, and what to do about them.

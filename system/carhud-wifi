@@ -99,6 +99,7 @@ checks() {
 
 # ---- the hostapd hotspot: NetworkManager lets go of the Wi-Fi, hostapd runs it, dnsmasq hands out addresses
 hostapd_start() {   # MODE (open or empty) -> 0 when the hotspot is up
+    rm -f "$RUN/quiet"
     local mode=$1 ssid=$SSID c i
     [ "$mode" = open ] && ssid="$SSID-test"
     c=$(country)
@@ -139,6 +140,7 @@ hostapd_start() {   # MODE (open or empty) -> 0 when the hotspot is up
     return 1
 }
 hostapd_stop() {
+    rm -f "$RUN/quiet"
     systemctl stop carhud-hostapd carhud-dhcp >/dev/null 2>&1
     rm -f "$RUN/hotspot"
     ip addr flush dev "$IF" 2>/dev/null
@@ -210,6 +212,33 @@ see_home() {   # extra words for iw (ap-force: look while the hotspot runs)
 # Wi-Fi and Bluetooth share one chip and one antenna. While a phone is connected over Bluetooth, looking for networks
 # and restarting the hotspot can cost it that connection: do as little as possible then
 bt_busy() { compgen -G "${CARHUD_BTSYS:-/sys/class/bluetooth}/hci*:*" >/dev/null; }
+# is the RallyHUD app itself on Bluetooth, and is the car moving? Another phone with music doesn't count: it may need the
+# hotspot. Prints "app moving", "app still", "none", or nothing when the HUD isn't answering
+app_link() {
+    local j; bt_busy || { echo none; return; }
+    j=$(curl -s -m 2 "http://127.0.0.1:$(p=$(conf_get HUD_PORT); echo "${p:-8078}")/api/phone/link" 2>/dev/null)
+    case "$j" in *'"app":true'*'"moving":true'*) echo 'app moving';; *'"app":true'*) echo 'app still';; *'"app":false'*) echo none;; esac
+}
+quiet() { [ -f "$RUN/quiet" ]; }
+# Wi-Fi off altogether: no hotspot, and NetworkManager doesn't look for networks either
+go_quiet() {
+    systemctl stop carhud-hostapd carhud-dhcp >/dev/null 2>&1; rm -f "$RUN/hotspot"
+    nmcli device set "$IF" managed no >/dev/null 2>&1; ip addr flush dev "$IF" 2>/dev/null; ip link set "$IF" down 2>/dev/null
+    touch "$RUN/quiet"; GONE=; MUTE=; PEEK=$(( $(now) + 300 )); log "the app is on Bluetooth: Wi-Fi rests"
+}
+# while it rests. Bluetooth gone for two minutes: Wi-Fi is the way in again. Standing still: a look for home every 5 minutes
+rest() {
+    local t=$1 mode=$2 a u why=
+    a=$(app_link); case "$a" in app*) GONE=; MUTE=;; none) GONE=${GONE:-$t}; MUTE=;; *) MUTE=${MUTE:-$t};; esac
+    if [ "$mode" != auto ] || [ "$(conf_get PHONE_AP_REST)" = 0 ]; then why="the settings changed"
+    elif [ -n "$GONE" ] && [ $((t - GONE)) -ge 120 ]; then why="the app has been off Bluetooth for 2 minutes"
+    elif [ -n "$MUTE" ] && [ $((t - MUTE)) -ge 300 ]; then why="the HUD hasn't answered for 5 minutes"
+    elif [ "$a" != 'app still' ] || [ "$t" -lt "${PEEK:-0}" ]; then return; fi       # just gone: the phone is trying to get back in, so nothing on the air
+    PEEK=$((t + 300)); ip link set "$IF" up 2>/dev/null; sleep 1
+    if u=$(see_home ""); then log "a known Wi-Fi network is here: joining it"; go_home "$u" && { FAILS=0; LOST=; return; }; why=${why:-"couldn't join it"}; fi
+    if [ -z "$why" ]; then ip link set "$IF" down 2>/dev/null; return; fi
+    log "$why: Wi-Fi on again"; if [ "$mode" = off ]; then hostapd_stop; else ap_again; fi
+}
 # the Bluetooth chip stopped answering the Pi: only starting its driver again helps
 bt_unstick() {
     local t d=/sys/bus/serial/drivers/hci_uart_bcm p; t=$(now)
@@ -224,7 +253,7 @@ bt_unstick() {
 }
 guests() { iw dev "$IF" station dump 2>/dev/null | grep -c '^Station'; }
 
-LOST=; TRY=0; FAILS=0; LOOK=0; BLIND=0; SEEN=; WAIT=45
+LOST=; TRY=0; FAILS=0; LOOK=0; BLIND=0; SEEN=; WAIT=45; LINKED=; GONE=; MUTE=; PEEK=0
 ap_again() {   # start the hotspot; after a failure, wait longer each time
     if start_ap; then FAILS=0; LOST=; LOOK=$(( $(now) + 60 )); return 0; fi
     hostapd_stop; FAILS=$((FAILS + 1)); TRY=$(( $(now) + (FAILS > 4 ? 300 : 30 * FAILS) )); log "trying again in $((TRY - $(now))) seconds"
@@ -234,6 +263,7 @@ watch_once() {
     local mode t u rc con
     IF=$(wifi_if); [ -n "$IF" ] || { [ "${NOIF:-}" = 1 ] || log "waiting for the Wi-Fi to show up"; NOIF=1; return; }; NOIF=
     mode=$(conf_get PHONE_AP); mode=${mode:-auto}; t=$(now)
+    if quiet && lock -n; then rest "$t" "$mode"; unlock; return; fi
     [ "$mode" = off ] && return
     [ -f "$RUN/manual" ] && return                      # a hotspot you started yourself stays until you end it
     lock -n || return
@@ -241,6 +271,11 @@ watch_once() {
         if ! systemctl is-active --quiet carhud-hostapd || ! systemctl is-active --quiet carhud-dhcp; then
             if [ "$t" -ge "$TRY" ] && { [ $FAILS -lt 2 ] || ! bt_busy; }; then log "the hotspot stopped: starting it again"; TRY=$((t + 60)); ap_again; fi
             unlock; return
+        fi
+        if [ "$mode" = auto ] && [ "$(conf_get PHONE_AP_REST)" != 0 ]; then
+            # the app has been on Bluetooth for half a minute and nobody uses the hotspot
+            case "$(app_link)" in app*) LINKED=${LINKED:-$t};; none) LINKED=;; esac
+            if [ -n "$LINKED" ] && [ $((t - LINKED)) -ge 30 ] && [ "$(guests)" = 0 ]; then LINKED=; go_quiet; unlock; return; fi
         fi
         if [ "$mode" = on ] || [ "$t" -lt "$LOOK" ]; then unlock; return; fi
         # with Bluetooth in use: one short look every 10 minutes, and the hotspot stays on
@@ -280,6 +315,7 @@ watch_once() {
         if [ $((t - LOST)) -lt $WAIT ] || { [ $((t - LOST)) -lt $((WAIT * 2)) ] && trying; }; then unlock; return; fi
     fi
     if [ "$t" -lt "$TRY" ]; then unlock; return; fi
+    if [ "$mode" = auto ] && [ "$(conf_get PHONE_AP_REST)" != 0 ]; then case "$(app_link)" in app*) ON=; go_quiet; unlock; return;; esac; fi
     if [ $FAILS -ge 2 ] && bt_busy; then TRY=$((t + 60)); unlock; return; fi       # it keeps failing: not at Bluetooth's cost
     ON=; log "$([ "$mode" = on ] && echo 'PHONE_AP=on' || echo 'no known Wi-Fi around'): starting the hotspot"
     ap_again; unlock
@@ -311,6 +347,7 @@ case "${1:-status}" in
         echo "Wi-Fi device: $IF   now on: $(active || echo nothing)   mode: $(iw dev "$IF" info 2>/dev/null | awk '/type/ {print $2}')"
         echo "country: $(country || true)   PHONE_AP=$(conf_get PHONE_AP)   channel $CH   runs on: $BACKEND"
         if [ "$BACKEND" = hostapd ]; then
+            if quiet; then echo "Wi-Fi: resting, because the app is on Bluetooth (PHONE_AP_REST=0 in $CONF turns this off)"; fi
             if ap_on; then echo "hotspot ON: \"$(cat "$RUN/hotspot")\"   password: $PASS   (hostapd $(systemctl is-active carhud-hostapd), addresses $(systemctl is-active carhud-dhcp))"
             else echo "hotspot: off   name \"$SSID\"   password: $PASS"; fi
             echo "security: WPA2-Personal (PSK), AES (CCMP), PMF off"
