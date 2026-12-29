@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
-"""android/home.html + web/css/app.css + its fonts -> one file for inside the app:  page.py OUT"""
+"""The pages inside the app, each as one file with its style, fonts and scripts:  page.py FOLDER
+home.html is the app's own; trips.html is the HUD's Trips page (web/trips.html), so that it opens without the Pi."""
 import base64, os, re, sys
-here = os.path.dirname(os.path.abspath(__file__)); web = os.path.join(here, '..', 'web')
-css = open(web + '/css/app.css').read()
-css = re.sub(r'url\((/fonts/[^)]+)\)', lambda m: 'url(data:font/woff2;base64,%s)' % base64.b64encode(open(web + m.group(1), 'rb').read()).decode(), css)
-t = open(here + '/home.html').read(); assert t.count('/*APP.CSS*/') == 1
-os.makedirs(os.path.dirname(os.path.abspath(sys.argv[1])), exist_ok=True)
-open(sys.argv[1], 'w').write(t.replace('/*APP.CSS*/', css))
+here = os.path.dirname(os.path.abspath(__file__)); web = os.path.join(here, '..', 'web'); out = sys.argv[1]
+read = lambda f: open(f, encoding='utf-8').read()
+css = lambda f: re.sub(r'url\(["\']?(/fonts/[^)"\']+)["\']?\)', lambda m: 'url(data:font/woff2;base64,%s)' % base64.b64encode(open(web + m.group(1), 'rb').read()).decode(), read(web + f))
+os.makedirs(out, exist_ok=True)
+t = read(here + '/home.html'); assert t.count('/*APP.CSS*/') == 1
+open(out + '/home.html', 'w', encoding='utf-8').write(t.replace('/*APP.CSS*/', css('/css/app.css')))
+t = read(web + '/trips.html')
+t = re.sub(r'<link rel="icon"[^>]*>\n', '', t)
+t = re.sub(r'<link rel="stylesheet" href="([^"]+)">', lambda m: '<style>\n' + css(m.group(1)) + '\n</style>', t)
+t = re.sub(r'<script src="([^"]+)"></script>', lambda m: '<script>\n' + read(web + m.group(1)).replace('</script', '<\\/script') + '\n</script>', t)
+assert not re.search(r'(src|href)="/', t), 'something in trips.html still comes from the Pi'
+open(out + '/trips.html', 'w', encoding='utf-8').write(t)

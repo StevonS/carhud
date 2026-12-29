@@ -62,6 +62,8 @@ public class HudClient {
     /** Google Maps' notification, already as JSON; null = it stopped navigating */
     /** the trip so far or the last one, with its grades, as JSON */
     public String trip(Opener o) throws IOException { return call(o, "GET", "/api/trips/report", null); }
+    /** the recorded trips, for TripStore */
+    public String trips(Opener o, String method, String path, String body, int ms) throws IOException { Tunnel t = line(); return t != null ? t.call(method, path, body, ms) : wifi(o, method, path, body); }
     public String maps(Opener o, String json) throws IOException { return call(o, "POST", "/api/phone/gmaps", json == null ? "{\"end\":true}" : json); }
 
     /** one spoken call: 16-bit mono sound */
@@ -109,7 +111,7 @@ public class HudClient {
     private String one(Opener o, String host, String method, String path, String body) throws IOException {
         HttpURLConnection c = o.open(new URL("http://" + host + path));
         try {
-            c.setConnectTimeout(2500); c.setReadTimeout(body != null && body.length() > 100000 ? 20000 : 3000); c.setRequestMethod(method);
+            c.setConnectTimeout(2500); c.setReadTimeout(body != null && body.length() > 100000 || path.startsWith("/api/trips/") ? 20000 : 3000); c.setRequestMethod(method);
             if (body != null) { byte[] b = body.getBytes("UTF-8"); c.setDoOutput(true); c.setRequestProperty("Content-Type", "application/json"); c.setFixedLengthStreamingMode(b.length); c.getOutputStream().write(b); }
             int code = c.getResponseCode();
             if (code != 200) throw new IOException("the HUD answered " + code);

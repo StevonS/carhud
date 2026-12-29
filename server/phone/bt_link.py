@@ -33,7 +33,7 @@ QUIET = 30      # seconds without a sign of life from an app that sends them
 STUCK = 20      # seconds a write may wait
 PIECE = 8192
 LIMIT = 20_000_000
-ALLOWED = re.compile(r'^(GET|POST) /api/(rally(/page|/timer/reset|/say|/calls)?(\?ulaw=1)?|setting|trips/report|phone/(gps|roads|gmaps|report))$')
+ALLOWED = re.compile(r'^(GET|POST) /api/(rally(/page|/timer/reset|/say|/calls)?(\?ulaw=1)?|setting|trips/report|trips(/(get|csv|gpx|care|rename|delete|end|baseline|clock))?(\?[\w=&.-]*)?|phone/(gps|roads|gmaps|report))$')
 RECORD = '''<?xml version="1.0" encoding="UTF-8" ?>
 <record>
   <attribute id="0x0001"><sequence><uuid value="%s"/></sequence></attribute>

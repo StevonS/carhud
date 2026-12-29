@@ -27,7 +27,15 @@ final class Hud implements HudClient.Opener {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private volatile Network wifi;
 
+    /** the phone's copies of the trips */
+    final TripStore trips;
+    private final ExecutorService copies = Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.atomic.AtomicBoolean copying = new java.util.concurrent.atomic.AtomicBoolean();
+    private volatile boolean near;             // the last sync over Wi-Fi got through
+    private volatile Tunnel lastLine;
+
     private Hud(Context c) {
+        trips = new TripStore(new java.io.File(c.getFilesDir(), "trips"));
         bluetooth = new BtLine(c, client);
         voice = new Voice(c, this);
         // the car's hotspot has no internet, so Android would send our requests out over mobile data: ask for the Wi-Fi itself
@@ -48,6 +56,16 @@ final class Hud implements HudClient.Opener {
             catch (IOException e) { if (s != null) try { s.close(); } catch (IOException x) { /* closed */ } }
         }
         return null;
+    }
+    private final TripStore.Pi pi = new TripStore.Pi() { @Override public String call(String m, String path, String body, int ms) throws IOException { return client.trips(Hud.this, m, path, body, ms); } };
+    /** the Pi for the Trips page, or null when it's away */
+    TripStore.Pi pi() { return overBluetooth() || near && wifi != null ? pi : null; }
+    /** brings the phone's copies up to date, in the background; does nothing while it's still busy with that */
+    void syncTrips(final int most) {
+        if (!reachable() || !copying.compareAndSet(false, true)) return;
+        copies.execute(new Runnable() { @Override public void run() {
+            try { Tunnel t = client.tunnel; if (t != lastLine || !near) trips.again(); lastLine = t; trips.sync(pi, most); near = true; } catch (IOException e) { near = false; } catch (RuntimeException e) { near = false; } finally { copying.set(false); }
+        } });
     }
     boolean overBluetooth() { Tunnel t = client.tunnel; return t != null && t.alive(); }
     final BtLine bluetooth;

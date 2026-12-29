@@ -24,6 +24,7 @@ public class LinkService extends Service {
     private PowerManager.WakeLock awake;
     private String said = "";
     private TripNote trip;
+    private long copied;
 
     /** keep looking for at least this long */
     static void wake(Context c, int minutes) {
@@ -58,6 +59,8 @@ public class LinkService extends Service {
         else if (now > until) { stopSelf(); return; }
         String s = text(); if (!s.equals(said)) ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(2, note(said = s));
         trip.look();
+        // driving: the trip so far, and one older trip a minute. It shares the line with the directions
+        if (Hud.get(LinkService.this).overBluetooth() && android.os.SystemClock.elapsedRealtime() - copied > 60000) { copied = android.os.SystemClock.elapsedRealtime(); Hud.get(LinkService.this).syncTrips(1); }
         ui.postDelayed(this, 5000);
     } };
     @Override public void onDestroy() { running = false; ui.removeCallbacks(look); if (awake != null) awake.release(); super.onDestroy(); }

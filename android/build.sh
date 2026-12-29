@@ -2,11 +2,11 @@
 # Builds web/phone/rallyhud-remote.apk without Gradle or Android Studio. On Ubuntu/Debian:
 #   sudo apt install aapt apksigner dalvik-exchange libandroid-23-java zipalign default-jdk-headless
 # Signed with a key made on this computer (~/.rallyhud/key.jks). A copy signed elsewhere has to be uninstalled first;
-# the app keeps no data, so nothing is lost.
+# that deletes the phone's own copies of the trips; the Pi still has what's on it.
 set -euo pipefail
 cd "$(dirname "$0")"
 JAR=$(ls /usr/lib/android-sdk/platforms/android-*/android.jar | head -1); OUT=$(mktemp -d); APK=../web/phone/rallyhud-remote.apk
-python3 page.py "$OUT/assets/home.html"
+python3 page.py "$OUT/assets"
 aapt package -f -m -J "$OUT" -M AndroidManifest.xml -S res -A "$OUT/assets" -I "$JAR" -0 arsc -F "$OUT/a.apk"
 mkdir "$OUT/c"; javac -nowarn -source 8 -target 8 -bootclasspath "$JAR" -d "$OUT/c" src/ca/rallyhud/remote/*.java "$OUT"/ca/rallyhud/remote/R.java > "$OUT/log" 2>&1 || { cat "$OUT/log"; exit 1; }
 dalvik-exchange --dex --min-sdk-version=26 --output="$OUT/classes.dex" "$OUT/c"

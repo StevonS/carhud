@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
         else if ("hear".equals(what)) go(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.hearVoice(o); } });
         else if ("voice".equals(what)) hud().voice.set(!hud().voice.on());
         else if ("routes".equals(what)) startActivity(new Intent(this, PageActivity.class));
-        else if ("trips".equals(what)) startActivity(new Intent(this, PageActivity.class).putExtra("page", "/trips?app=1"));
+        else if ("trips".equals(what)) startActivity(new Intent(this, TripsActivity.class));
         else if ("bt".equals(what)) { if (hud().bluetooth.allowed()) open(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); else requestPermissions(new String[] { "android.permission.BLUETOOTH_CONNECT" }, 2); }
         else if ("battery".equals(what)) { if (!open(new Intent("android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", Uri.parse("package:" + getPackageName())))) open(new Intent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS")); }
         else if ("location".equals(what)) { if (LocationService.wanted(this)) LocationService.stop(this); else share(); }

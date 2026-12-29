@@ -2,8 +2,11 @@
  * from the internet, so it works over the app's Bluetooth line too. */
 (function () {
   'use strict';
-  if (/[?&]app=1/.test(location.search)) document.body.classList.add('app');
-  const { api, h, $ } = CarHud, page = $('#page'), NS = 'http://www.w3.org/2000/svg';
+  const phone = window.RallyTrips;                    // inside the Android app: the phone's own copies (android/.../TripStore.java)
+  if (phone || /[?&]app=1/.test(location.search)) document.body.classList.add('app');
+  const waits = new Map(); let asked = 0; window.answer = (n, r) => { const w = waits.get(n); waits.delete(n); if (w) w(r); };
+  const api = phone ? (p, b) => new Promise((ok) => { waits.set(++asked, ok); phone.ask(asked, p, b === undefined ? '' : JSON.stringify(b)); }) : CarHud.api;
+  const { h, $ } = CarHud, page = $('#page'), NS = 'http://www.w3.org/2000/svg';
   const S = (tag, a, ...kids) => { const e = document.createElementNS(NS, tag); Object.entries(a || {}).forEach(([k, v]) => { if (k.startsWith('on')) e[k] = v; else if (v !== null && v !== undefined) e.setAttribute(k, v); }); kids.forEach((k) => e.append(k)); return e; };
   const isN = (x) => typeof x === 'number' && isFinite(x);
   const RAMP = ['#1757ac', '#1b64be', '#2370cd', '#338ced', '#519ced', '#6aabf1', '#84b9f3', '#9dc8f7', '#b6d5f8', '#cce3fd'];
@@ -66,6 +69,7 @@
     const from = days ? new Date(new Date().setHours(0, 0, 0, 0) - (days - 1) * 864e5).getTime() : 0, shown = r.trips.filter((t) => !days || t.start >= from || !t.clock), out = [];
     if (r.full) out.push(h('div', { class: 'card err' }, 'The Pi\'s memory card is nearly full, so new trips aren\'t recorded. Delete some trips to make room.'));
     if (r.now) out.push(now(r.now));
+    if (phone && r.near === false) out.push(h('p', { class: 'muted', style: 'margin:0 0 14px' }, 'The HUD isn\'t connected. These are the trips saved on this phone.'));
     if (!r.trips.length) { if (!r.now) out.push(h('div', { class: 'card empty' }, h('b', {}, 'No trips yet'), 'Just drive: recording starts with the engine and ends by itself two minutes after you switch it off, or when the Pi loses power.')); page.replaceChildren(...out); return; }
     out.push(h('div', { class: 'filters', role: 'group', 'aria-label': 'Period' }, [[7, '7 days'], [30, '30 days'], [0, 'All']].map(([d, l]) => h('button', { class: d === days ? 'on' : '', 'aria-pressed': d === days, onclick: () => { days = d; list(true); } }, l))));
     if (!shown.length) { out.push(h('div', { class: 'card empty' }, h('b', {}, 'No trips in this period'), 'Choose a longer one above.')); page.replaceChildren(...out); return; }
@@ -134,6 +138,7 @@
         st.gDown && st.gDown.min < 0 ? fact('Hardest braking', n1(-st.gDown.min, 2), 'g') : null, st.gUp && st.gUp.max > 0 ? fact('Hardest acceleration', n1(st.gUp.max, 2), 'g') : null, fact('Hardest cornering', mx('gSide', 2), 'g'),
         s.runs[50] ? fact('0 to 50 km/h', n1(s.runs[50], 1), 's', 'best') : null, s.runs[100] ? fact('0 to 100 km/h', n1(s.runs[100], 1), 's', 'best') : null, s.calls ? fact('Co-driver calls', n1(s.calls)) : null)));
 
+    if (r.part) out.push(h('section', { class: 'card muted' }, 'Copied while you were driving, so the last minute or two may be missing. The rest is added the next time the HUD is connected.'));
     const warn = warnings(r.grades && r.grades.alerts); if (warn) out.unshift(warn); out.push(report(r.grades, r.live));
     /* the cursor every graph and the map share */
     const N = r.t.length, whenBox = h('div', { id: 'when', role: 'status' }); let cur = null;
@@ -187,10 +192,11 @@
 
     let sureNew = false; const fresh = h('button', { onclick: async () => { if (!sureNew) { sureNew = true; fresh.textContent = 'Forget what was normal until now?'; setTimeout(() => { sureNew = false; fresh.textContent = 'I changed the car'; }, 6000); return; } await api('/api/trips/baseline', {}); note.textContent = 'Done. Boost and fuel are compared with trips from now on.'; fresh.textContent = 'I changed the car'; sureNew = false; } }, 'I changed the car');
     const note = h('div', { class: 'note', role: 'status', style: 'font-size:14px' }), q = '?id=' + encodeURIComponent(id);
+    const file = (kind, t) => (phone ? h('button', { onclick: () => phone.save(id, kind) }, t) : h('a', { class: 'btn', href: '/api/trips/' + kind + q, download: 'trip-' + id + '.' + kind }, t));
     let sure = false; const del = h('button', { class: 'danger', onclick: async () => { if (!sure) { sure = true; del.textContent = 'Delete it for good?'; setTimeout(() => { sure = false; del.textContent = 'Delete'; }, 5000); return; } const a = await api('/api/trips/delete', { id }); if (a.error) note.textContent = a.error; else location.hash = ''; } }, 'Delete');
     out.push(h('section', { class: 'card' }, h('div', { class: 'tools' },
       h('button', { onclick: async () => { const name = prompt('Name this trip', s.name); if (name === null) return; const a = await api('/api/trips/rename', { id, name }); if (a.error) note.textContent = a.error; else { s.name = name.trim(); $('#title').textContent = document.title = called(s); } } }, 'Rename'),
-      h('a', { class: 'btn', href: '/api/trips/csv' + q, download: 'trip-' + id + '.csv' }, 'Save as spreadsheet (CSV)'), r.track.length > 2 ? h('a', { class: 'btn', href: '/api/trips/gpx' + q, download: 'trip-' + id + '.gpx' }, 'Save the track (GPX)') : '', r.live ? h('button', { onclick: async () => { await api('/api/trips/end', {}); location.hash = ''; } }, 'End this trip now') : del, fresh), note));
+      file('csv', 'Save as spreadsheet (CSV)'), r.track.length > 2 ? file('gpx', 'Save the track (GPX)') : '', r.live ? h('button', { onclick: async () => { await api('/api/trips/end', {}); location.hash = ''; } }, 'End this trip now') : del, fresh), note));
     page.replaceChildren(...out); if (!quiet) scrollTo(0, 0); links.forEach((f) => f(null));
   }
 

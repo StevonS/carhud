@@ -464,7 +464,7 @@ const routes = {
     /* roads around the car, downloaded by the phone, for notes without a route */
     'POST /api/phone/roads': async (req, res) => { const b = await body(req); try { const n = rally.setRoads(b.elements ? fromOverpass(b) : b.roads); roadsAt = phone.gps && [phone.gps.lon, phone.gps.lat]; log('info', 'map: ' + n + ' roads around the car'); json(res, 200, { roads: n }); } catch (e) { json(res, 400, { error: e.message }); } },
     /* recorded trips */
-    'GET /api/trips': tripApi(async (req, res) => { await trips.ready; packed(req, res, trips.list()); }),
+    'GET /api/trips': tripApi(async (req, res) => { await trips.ready; packed(req, res, /[?&]now=1/.test(req.url) ? { now: trips.state(), full: trips.full, rev: trips.revision() } : trips.list()); }),
     'GET /api/trips/get': tripApi(async (req, res) => packed(req, res, await trips.get(tripId(req)))),
     'GET /api/trips/csv': tripApi(async (req, res) => { const b = await trips.csv(tripId(req)); res.writeHead(200, { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="trip-' + tripId(req) + '.csv"' }); res.end(b); }),
     'GET /api/trips/gpx': tripApi(async (req, res) => { const b = await trips.gpx(tripId(req)); res.writeHead(200, { 'content-type': 'application/gpx+xml', 'content-disposition': 'attachment; filename="trip-' + tripId(req) + '.gpx"' }); res.end(b); }),

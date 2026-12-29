@@ -210,7 +210,7 @@ class Trips {
         }
         this.all.set(s.id, s); this._write(s); this.log('info', 'trip: saved, ' + (s.dist / 1000).toFixed(1) + ' km'); return s;
     }
-    _write(s) { const f = this.file(s.id, '.json'); fs.writeFileSync(f + '.part', JSON.stringify(s)); fs.renameSync(f + '.part', f); }
+    _write(s) { this.rev = (this.rev || 0) + 1; const f = this.file(s.id, '.json'); fs.writeFileSync(f + '.part', JSON.stringify(s)); fs.renameSync(f + '.part', f); }
 
     /* ---------- reading ---------- */
     /** every line of a trip, a few hundred at a time so that the HUD keeps moving meanwhile */
@@ -259,7 +259,9 @@ class Trips {
         return s;
     }
 
-    list() { return { trips: Array.from(this.all.values()).map((s) => Object.assign({}, s, { stats: undefined, m: undefined, grades: s.grades && { mark: s.grades.mark, grade: s.grades.grade, alerts: s.grades.alerts.length }, max: s.stats.speedTop && s.stats.speedTop.max })).sort((a, b) => b.start - a.start), now: this.state(), full: this.full }; }
+    list() { return { trips: Array.from(this.all.values()).map((s) => Object.assign({}, s, { stats: undefined, m: undefined, grades: s.grades && { mark: s.grades.mark, grade: s.grades.grade, alerts: s.grades.alerts.length }, max: s.stats.speedTop && s.stats.speedTop.max })).sort((a, b) => b.start - a.start), now: this.state(), full: this.full, rev: this.revision() }; }
+    /** changes whenever the list does, so the app knows when to read it again */
+    revision() { return this.boot.slice(0, 8) + '-' + process.pid + '-' + (this.rev || 0); }
     /** the trip being driven */
     state() {
         const t = this.now; if (!t) return null; const r = t.row;
@@ -306,7 +308,7 @@ class Trips {
     remove(id) {
         if (this.now && this.now.id === id) throw new Error('this trip is still being recorded');
         if (!this.all.has(id)) throw new Error('no such trip');
-        this.all.delete(id); ['.json', '.jsonl.gz', '.jsonl'].forEach((x) => fs.rmSync(this.file(id, x), { force: true }));
+        this.rev = (this.rev || 0) + 1; this.all.delete(id); ['.json', '.jsonl.gz', '.jsonl'].forEach((x) => fs.rmSync(this.file(id, x), { force: true }));
     }
 }
 module.exports = { Trips, KEYS };
