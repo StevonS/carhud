@@ -1,5 +1,8 @@
 # Changelog
 
+## RallyHUD 1.20.1, app 8.2
+- Fixed: after changing the HUD in the app, changing back did nothing until the app was opened again.
+
 ## RallyHUD 1.20.0, app 8.1
 - **Both HUDs in one.** The Pi now has the rally HUD and the Evangelion one, and the app's home screen chooses which is on. Also on Android Auto (Controls), the control panel, the phone page and with `carhud hud rally|eva`. The Pi remembers it. Only one of them runs at a time, and the old one stays on until the new one has drawn its first picture.
 - Trips, OBD, Bluetooth, saved routes, the garage and updates are the same for both. With the Evangelion HUD on, the co-driver is quiet and Google Maps' next turn still shows.
