@@ -420,7 +420,8 @@ In the app, tap **Set up your garage** and type the odometer. After that:
 - **Checks** has lists for a car you just bought, every month, before and after winter, and hard drives.
 - **To get** is what's worth buying. Tick the winter tires there, and the app reminds you in November and April.
 - **History** is everything that was done. The app keeps a copy in Downloads; **Send a copy** puts one somewhere safer.
-- **Car** has the warranty, the plan (normal or hard use) and the numbers: oil, pressures, torque.
+- **Notes** is for anything else, with a reminder if you give it a day.
+- **Car** has the warranty, your extended warranty and prepaid plans, the plan (normal or hard use) and the numbers: oil, pressures, torque.
 
 The odometer goes on with every recorded trip. Correct it now and then if you also drive without the HUD.
 

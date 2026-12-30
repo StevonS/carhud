@@ -41,7 +41,9 @@ public class GarageActivity extends Activity {
         web.loadUrl("file:///android_asset/garage.html");
     }
     /** links go to the browser: this page can change the records */
-    private boolean outside(Uri u) { if ("https".equals(u.getScheme())) try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (ActivityNotFoundException e) { say("No browser found."); } return true; }
+    private boolean outside(Uri u) { if ("https".equals(u.getScheme())) try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (ActivityNotFoundException e) { say("No browser found."); }
+        else if ("tel".equals(u.getScheme())) try { startActivity(new Intent(Intent.ACTION_DIAL, u)); } catch (ActivityNotFoundException e) { say("This device can't call."); }
+        return true; }
 
     private final class Desk {
         @JavascriptInterface public String load() { Hud h = Hud.get(GarageActivity.this); return h.garage.load(h.trips.drives()); }

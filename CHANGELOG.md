@@ -1,5 +1,10 @@
 # Changelog
 
+## RallyHUD 1.18.1, app 7.1
+- Garage: **Notes**, with a reminder on the day you choose. The first one is there already: register the car with Subaru Canada.
+- Garage, Car: **extended warranty** (company, phone, contract number, deductible, when it ends; reminds you before it does) and **prepaid plans** such as lifetime oil changes, which then show on the jobs they pay for.
+- Setting up asks whether you have winter tires.
+
 ## RallyHUD 1.18.0, app 7.0
 - **The app is for the whole car now.** Its home screen starts with your car, its odometer and what's due; the HUD's pages come below that.
 - **Garage**, on the phone, without the Pi: what a 2024 WRX with the CVT needs and when (Subaru Canada's schedule, with a plan for hard use), a log of what was done, checklists, what's worth getting, warranty dates and the car's numbers. Recorded trips move the odometer on. Reminders come as a notification; Android Auto has a Garage tab.

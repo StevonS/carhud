@@ -138,7 +138,9 @@
   /** the reading that this one can't be true with, or null */
   const conflict = (s, at, km, but) => readings(s).filter((r) => !but || r.log !== but).find((r) => (r.at <= at && r.km > km) || (r.at > at && r.km < km)) || null;
 
-  const blank = () => ({ v: 1, car: null, plan: 'normal', odo: [], log: [], set: {}, own: [], ticks: {}, buy: {}, next: [] });
+  const blank = () => ({ v: 1, car: null, plan: 'normal', odo: [], log: [], set: {}, own: [], ticks: {}, buy: {}, notes: [], cover: [], next: [] });
+  /** a car you just bought: the one thing that's easily forgotten, as the first note */
+  function seed(s, today) { if (!s.ticks['new.owner']) s.notes.push({ id: 'owner', title: 'Register the car with Subaru Canada', text: 'So the factory warranty is in your name: subaru.ca, any Subaru dealer, or 1-800-894-4212. Have the VIN and the odometer at hand.', date: addDays(today, 2), done: '', tick: 'new.owner' }); return s; }
   /** a saved or restored file, or null if it isn't one */
   function read(j) {
     if (!j || typeof j !== 'object' || j.v !== 1 || !Array.isArray(j.odo) || !Array.isArray(j.log)) return null;
@@ -151,7 +153,23 @@
     for (const [k, v] of Object.entries(obj(j.set))) s.set[k] = { km: num(obj(v).km) ? v.km : 0, mo: num(obj(v).mo) ? v.mo : 0, off: !!obj(v).off };
     for (const [k, v] of Object.entries(obj(j.ticks))) if (isDay(v)) s.ticks[k] = v;
     for (const [k, v] of Object.entries(obj(j.buy))) if (v === 'got' || v === 'no') s.buy[k] = v;
+    const str = (x, n) => (typeof x === 'string' ? x : '').slice(0, n);
+    s.notes = (Array.isArray(j.notes) ? j.notes : []).filter((n) => n && n.id && (n.title || n.text)).map((n) => ({ id: String(n.id), title: str(n.title, 80), text: str(n.text, 5000), date: isDay(n.date) ? n.date : '', done: isDay(n.done) ? n.done : '', tick: str(n.tick, 40) }));
+    s.cover = (Array.isArray(j.cover) ? j.cover : []).filter((c) => c && c.id && c.name).map((c) => ({ id: String(c.id), kind: c.kind === 'plan' ? 'plan' : 'warranty', name: str(c.name, 60), who: str(c.who, 80), phone: str(c.phone, 40), number: str(c.number, 60), until: isDay(c.until) ? c.until : '', km: num(c.km) ? c.km : null, pay: str(c.pay, 40), text: str(c.text, 5000), items: Array.isArray(c.items) ? c.items.map(String) : [] }));
     return s;
+  }
+  /** the plan that pays for this job, or undefined */
+  const coveredBy = (s, id, odo, today) => s.cover.find((c) => c.kind === 'plan' && c.items.includes(id) && !ended(c, odo, today));
+  const ended = (c, odo, today) => (!!c.until && today > c.until) || (c.km !== null && !!odo && odo.km >= c.km);
+  /** notes with a day, and coverage that runs out: in the same list as the upkeep */
+  function extras(s, odo, today) {
+    const out = [];
+    for (const n of s.notes) if (n.date && !n.done) { const d = days(today, n.date); out.push({ item: { id: 'note:' + n.id, name: n.title || n.text.slice(0, 60), note: n.id, how: n.text }, int: {}, last: null, km: null, date: n.date, days: d, soonKm: 0, soonDays: 0, state: d <= 0 ? 'over' : 'ok' }); }
+    for (const c of s.cover) if ((c.until || c.km !== null) && !ended(c, odo, today)) {
+      const r = { item: { id: 'cover:' + c.id, name: c.name + ' ends', cover: c.id, how: 'Have everything that isn\'t right looked at before then.' }, int: {}, last: null, km: c.km, date: c.until || null, soonKm: 2500, soonDays: 60, state: 'ok' };
+      if (c.km !== null && odo) r.left = c.km - odo.km; if (c.until) r.days = days(today, c.until); if (r.left <= r.soonKm || r.days <= r.soonDays) r.state = 'soon'; out.push(r);
+    }
+    return out;
   }
 
   /** the odometer: the last reading, plus the recorded trips that began after it. drives: [[start in ms, metres], ...] */
@@ -207,7 +225,7 @@
   /** everything, the most urgent first */
   function plan(s, drives, today) {
     const odo = odometer(s, drives), p = pace(s, odo) || 40, near = (r) => Math.min(r.left === undefined ? 1e9 : r.left / p, r.days === undefined ? 1e9 : r.days);
-    return items(s).map((i) => status(s, i, odo, today)).sort((a, b) => ORDER[a.state] - ORDER[b.state] || near(a) - near(b));
+    return items(s).map((i) => status(s, i, odo, today)).concat(extras(s, odo, today)).sort((a, b) => ORDER[a.state] - ORDER[b.state] || near(a) - near(b));
   }
   /** what the app itself needs for its home screen, reminders and the car's screen */
   const next = (list) => list.filter((r) => r.state !== 'off' && r.state !== 'unknown').map((r) => ({ id: r.item.id, name: r.item.name, km: r.km, date: r.date, soonKm: r.soonKm, soonDays: r.soonDays, how: r.item.how || '' }));
@@ -215,6 +233,6 @@
   function warranty(s, odo, today) {
     return WARRANTY.map(([name, mo, km]) => { const until = s.car && s.car.sold ? addMonths(s.car.sold, mo) : null, left = until ? days(today, until) : null, kmLeft = km && odo ? km - odo.km : null; return { name, until, km, over: (left !== null && left <= 0) || (kmLeft !== null && kmLeft <= 0), left, kmLeft }; });
   }
-  const api = { ITEMS, SOURCES, SERVICES, LISTS, BUY, WHEN, KNOW, SPECS, iso, day, days, addDays, addMonths, isDay, lateOn, readings, conflict, blank, read, odometer, pace, items, interval, lastOf, status, plan, next, ticked, warranty };
+  const api = { seed, coveredBy, ended, ITEMS, SOURCES, SERVICES, LISTS, BUY, WHEN, KNOW, SPECS, iso, day, days, addDays, addMonths, isDay, lateOn, readings, conflict, blank, read, odometer, pace, items, interval, lastOf, status, plan, next, ticked, warranty };
   if (typeof module !== 'undefined') module.exports = api; else root.Garage = api;
 })(this);

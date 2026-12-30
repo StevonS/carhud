@@ -10,7 +10,7 @@
 <style>
   main { max-width: 640px; margin: 0 auto; padding: 8px 18px 112px; }
   nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; background: var(--panel); border-top: 1px solid var(--line); z-index: 4; } nav[hidden] { display: none; }
-  nav button { flex: 1; max-width: 128px; min-height: 60px; padding: 8px 2px; border-radius: 0; background: none; font: 600 20px/1 var(--head); color: var(--dim); border-top: 4px solid transparent; } nav button[aria-current=page] { color: var(--text); border-color: var(--accent); }
+  nav button { flex: 1 1 auto; max-width: 128px; min-height: 60px; padding: 8px 2px; border-radius: 0; background: none; font: 600 19px/1 var(--head); color: var(--dim); border-top: 4px solid transparent; } nav button[aria-current=page] { color: var(--text); border-color: var(--accent); }
   .odo { display: flex; align-items: center; gap: 14px; padding: 2px 0 18px; } .odo > div { flex: 1; min-width: 0; } .odo .v { font: 700 60px/.95 var(--head); font-variant-numeric: tabular-nums; } .odo .v small { font-size: 24px; color: var(--dim); margin-left: 6px; } .odo p { color: var(--dim); font-size: 15px; margin-top: 4px; }
   h2 { padding: 22px 0 6px; } h2 + p { color: var(--dim); font-size: 15px; margin-bottom: 8px; }
   .row { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--line); min-height: 72px; } .row > button.what { flex: 1; min-width: 0; display: block; text-align: left; background: none; border-radius: 0; padding: 13px 0; font-weight: 400; } .row b { display: block; font: 700 22px/1.15 var(--head); } .row span { display: block; color: var(--dim); font-size: 15px; line-height: 1.4; margin-top: 2px; }
@@ -30,6 +30,7 @@
   .buy { border-top: 1px solid var(--line); padding: 14px 0 16px; } .buy b, dt { font: 700 22px/1.2 var(--head); } .buy p, dd { color: var(--dim); font-size: 15px; line-height: 1.5; margin: 3px 0 0; } .buy .chips { margin-top: 12px; }
   dl { margin: 0; } dl > div { border-top: 1px solid var(--line); padding: 12px 0; } .spec > div { display: flex; gap: 16px; justify-content: space-between; } .spec dt { font: 400 16px/1.4 system-ui, Roboto, sans-serif; color: var(--dim); flex: none; max-width: 45%; } .spec dd { color: var(--text); font-size: 16px; text-align: right; margin: 0; font-weight: 600; }
   .big { font: 700 34px/1.1 var(--head); margin: 6px 0; } .big.over { color: var(--err); } .big.soon { color: var(--warn); } .say { font-size: 17px; margin-top: 12px; } .dim { color: var(--dim); font-size: 15px; margin-top: 10px; }
+  .done b { color: var(--dim); } .pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   a.link { display: flex; align-items: center; min-height: 52px; border-top: 1px solid var(--line); color: var(--text); font-weight: 600; text-underline-offset: 4px; }
 </style>
 </head>
@@ -50,7 +51,7 @@
   let S = G.blank(), drives = [], list = [], odo = null, broken = false;
   function load() {
     let j = null; try { j = JSON.parse(app ? app.load() : JSON.stringify({ garage: JSON.parse(localStorage.getItem('garage')), drives: window.DRIVES || [] })); } catch (e) { broken = true; }
-    if (j) { drives = j.drives || []; broken = !!j.broken; if (j.garage) { const s = G.read(j.garage); if (s) S = s; else broken = true; } } work();
+    if (j) { drives = j.drives || []; broken = !!j.broken; if (j.garage) { const s = G.read(j.garage); if (s) { S = s; if (s.car && !j.garage.notes) { G.seed(S, today()); work(); save(); } } else broken = true; } } work();
   }
   function work() { list = G.plan(S, drives, today()); odo = G.odometer(S, drives); }
   function save() {
@@ -75,23 +76,30 @@
   const every = (n) => [n.km ? 'every ' + num(n.km) + ' km' : '', n.mo ? (n.km ? '' : 'every ') + (n.mo % 12 ? n.mo + (n.mo === 1 ? ' month' : ' months') : n.mo / 12 + (n.mo === 12 ? ' year' : ' years')) : ''].filter(Boolean).join(' or ');
   /** when it's due, in words */
   function due(r) {
+    if (r.item.note) return r.state !== 'over' ? 'Reminder on ' + nice(r.date) : r.days === 0 ? 'Reminder for today' : 'Reminder from ' + nice(r.date);
     if (r.state === 'off') return r.item.needs && S.buy[r.item.needs] !== 'got' ? 'Once you have winter tires' : r.item.after ? 'After the next time the wheels are off' : r.item.once ? 'Done' : 'Switched off';
     if (r.state === 'unknown') return 'Not written down yet';
     const late = [r.left <= 0 ? num(-r.left) + ' km' : '', r.days <= 0 ? (r.days === 0 ? '' : -r.days < 60 ? -r.days + (r.days === -1 ? ' day' : ' days') : Math.round(-r.days / 30.4) + ' months') : ''].filter((x) => x && x !== '0 km');
     if (r.state === 'over') return r.item.season || !late.length ? 'Due now' : late.join(' and ') + ' late';
     return [r.left !== undefined ? 'In ' + num(r.left) + ' km' : r.km !== null ? 'At ' + num(r.km) + ' km' : '', r.date ? (r.km !== null ? 'or by ' : 'By ') + nice(r.date) : ''].filter(Boolean).join(' ');
   }
-  const row = (r, btn) => h('div', { class: 'row ' + r.state }, h('button', { class: 'what', onclick: () => go('item/' + r.item.id) }, h('b', {}, r.item.name), h('span', { class: 'st' }, due(r))), btn ? h('button', { class: 'small', 'aria-label': 'Done: ' + r.item.name, onclick: () => go('add/' + r.item.id) }, 'Done') : '');
+  function row(r) {
+    const i = r.item, plan = !i.note && !i.cover && G.coveredBy(S, i.id, odo, today());
+    return h('div', { class: 'row ' + r.state }, h('button', { class: 'what', onclick: () => go(i.note ? 'note/' + i.note : i.cover ? 'cover/' + i.cover : 'item/' + i.id) }, h('b', {}, i.name), h('span', { class: 'st' }, due(r)), plan ? h('span', {}, 'Paid by: ' + plan.name) : ''),
+      i.cover ? '' : h('button', { class: 'small', 'aria-label': 'Done: ' + i.name, onclick: () => { if (!i.note) go('add/' + i.id); else { finish(S.notes.find((n) => n.id === i.note), true); if (save()) draw(true); } } }, 'Done'));
+  }
+  /** a note that belongs to a line in a checklist ticks that too */
+  function finish(n, yes) { n.done = yes ? today() : ''; if (n.tick) { if (yes) S.ticks[n.tick] = today(); else delete S.ticks[n.tick]; } }
 
   /* ---------- pages ---------- */
   function start() {
-    const name = h('input', { type: 'text', maxlength: 40, value: 'My WRX' }), km = kmBox(null, '47 000'), sold = h('input', { type: 'date', max: today() }), bought = h('input', { type: 'date', max: today() }), plan = planBox('normal'), bad = h('p', { class: 'bad', role: 'alert' });
+    const name = h('input', { type: 'text', maxlength: 40, value: 'My WRX' }), km = kmBox(null, '47 000'), sold = h('input', { type: 'date', max: today() }), bought = h('input', { type: 'date', max: today() }), plan = planBox('normal'), winter = choice('chips', [['got', 'Yes'], ['', 'Not yet']], ''), bad = h('p', { class: 'bad', role: 'alert' });
     return [top('Garage', true), broken ? h('p', { class: 'bad' }, 'The saved garage can\'t be read. If you have a copy, restore it below. Starting again replaces it.') : '', h('p', { class: 'dim' }, 'Two minutes now, and the app keeps track of what your WRX needs. All of it stays on this phone.'),
       field('What do you call it?', name), field('Odometer now, in km', km, 'Your recorded trips are added to it from here on.'),
-      field('When was it first sold? (if you know)', sold, 'The warranty counts from that day. It\'s on the warranty papers, or ask a Subaru dealer. You can add it later.'), field('When did you get it?', bought), h('fieldset', {}, h('legend', {}, 'How is it driven?'), plan), bad,
+      field('When was it first sold? (if you know)', sold, 'The warranty counts from that day. It\'s on the warranty papers, or ask a Subaru dealer. You can add it later.'), field('When did you get it?', bought), h('fieldset', {}, h('legend', {}, 'How is it driven?'), plan), h('fieldset', {}, h('legend', {}, 'Do you have winter tires for it?'), winter), bad,
       h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: () => {
         const n = kmOf(km); if (n === null || isNaN(n)) { bad.textContent = 'Type the odometer in whole km.'; km.focus(); return; }
-        S = G.blank(); S.car = { name: name.value.trim() || 'My WRX', sold: sold.value, bought: bought.value }; S.plan = plan.value; S.odo = [{ at: Date.now(), km: n }]; broken = false; if (save()) { if (app) app.remind(); location.replace('#'); draw(); }
+        S = G.blank(); S.car = { name: name.value.trim() || 'My WRX', sold: sold.value, bought: bought.value }; S.plan = plan.value; S.odo = [{ at: Date.now(), km: n }]; if (winter.value) S.buy.winter = 'got'; G.seed(S, today()); broken = false; if (save()) { if (app) app.remind(); location.replace('#'); draw(); }
       } }, 'Start'), h('button', { onclick: restore }, 'Restore a copy'))];
   }
   const planBox = (v, then) => choice('choice', [['normal', 'Normal', 'Longer drives, normal traffic. Oil every 10 000 km or 6 months.'], ['hard', 'Hard', 'Many short winter trips, spirited driving, dusty roads, or once it\'s tuned. Oil every 5 000 km or 3 months.']], v, then);
@@ -110,7 +118,8 @@
   function itemPage(id) {
     const r = list.find((x) => x.item.id === id); if (!r) return [top('Not found')]; const i = r.item, fixed = i.season || i.after || i.once, off = !!(S.set[id] && S.set[id].off), base = { km: i.km || 0, mo: i.mo || 0 };
     const km = kmBox(r.int.km || null), mo = kmBox(r.int.mo || null), bad = h('p', { class: 'bad', role: 'alert' }), done = S.log.filter((l) => l.items.includes(id)).sort((a, b) => (a.date < b.date ? 1 : -1));
-    return [top(i.name), h('p', { class: 'big ' + r.state }, due(r)), i.why ? h('p', { class: 'say' }, i.why) : '', i.how ? h('p', { class: 'say' }, i.how) : '',
+    const plan = G.coveredBy(S, id, odo, today());
+    return [top(i.name), h('p', { class: 'big ' + r.state }, due(r)), plan ? h('button', { class: 'note1', style: 'margin-top:12px', onclick: () => go('cover/' + plan.id) }, h('span', {}, h('b', {}, 'Paid by: ' + plan.name), h('span', {}, plan.who ? 'Book it at ' + plan.who : 'Open it for the details'))) : '', i.why ? h('p', { class: 'say' }, i.why) : '', i.how ? h('p', { class: 'say' }, i.how) : '',
       fixed ? '' : h('p', { class: 'dim' }, cap(i.verb) + ' ' + every(r.int) + '. ' + (r.int.own ? 'You set this yourself.' : 'From: ' + G.SOURCES[r.int.src] + '.') + (i.next ? ' After the first time: ' + every({ km: i.next[0], mo: i.next[1] }) + '.' : '')),
       h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: () => go('add/' + id) }, 'Log it as done')),
       done.length ? [h('h2', {}, 'Done before'), ...done.map(entry)] : '',
@@ -135,7 +144,7 @@
   /** a service: new (with one item chosen), or one from the history */
   function addPage(first, id) {
     const old = id ? S.log.find((l) => l.id === id) : null; if (id && !old) return [top('Not found')];
-    const on = new Set(old ? old.items : first ? [first] : []), date = h('input', { type: 'date', max: today(), value: old ? old.date : today() }), km = kmBox(old ? old.km : odo.km), cost = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', value: old && old.cost !== null ? String(old.cost) : '' }), note = h('textarea', { maxlength: 2000, placeholder: 'Oil brand, parts, name of the shop' }), who = choice('chips', [['Dealer', 'Dealer'], ['Shop', 'Other shop'], ['Me', 'I did it']], old ? old.who : ''), bad = h('p', { class: 'bad', role: 'alert' });
+    const on = new Set(old ? old.items : first ? [first] : []), date = h('input', { type: 'date', max: today(), value: old ? old.date : today() }), km = kmBox(old ? old.km : odo.km), cost = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', value: old ? (old.cost !== null ? String(old.cost) : '') : G.coveredBy(S, first, odo, today()) ? '0' : '' }), note = h('textarea', { maxlength: 2000, placeholder: 'Oil brand, parts, name of the shop' }), who = choice('chips', [['Dealer', 'Dealer'], ['Shop', 'Other shop'], ['Me', 'I did it']], old ? old.who : ''), bad = h('p', { class: 'bad', role: 'alert' });
     note.value = old ? old.note : ''; let touched = !!old; km.oninput = () => { touched = true; }; date.onchange = () => { if (!touched) km.value = date.value === today() ? String(odo.km) : ''; };
     const all = G.items(S), chip = {}, box = h('div', { class: 'chips' }); const paint = () => { for (const k in chip) chip[k].setAttribute('aria-pressed', String(on.has(k))); };
     all.concat([...on].filter((x) => !all.some((i) => i.id === x)).map((x) => ({ id: x, name: x }))).sort((a, b) => (b.id === first) - (a.id === first)).forEach((i) => { box.append(chip[i.id] = h('button', { type: 'button', onclick: () => { if (on.has(i.id)) on.delete(i.id); else on.add(i.id); paint(); } }, i.name)); }); paint();
@@ -164,7 +173,7 @@
   function checksPage(open) {
     return [top('Checklists', true), ...G.LISTS.map((l) => {
       const n = () => l.items.filter(([id]) => G.ticked(S, l, id, today())).length, c = h('span', {}), say = () => { const k = n(); c.textContent = k === l.items.length ? 'All done' : k + ' of ' + l.items.length; c.className = k === l.items.length ? 'all' : ''; }; say();
-      const d = h('details', { id: 'l-' + l.id }, h('summary', {}, l.name, c), ...l.items.map(([id, t, text]) => h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: G.ticked(S, l, id, today()), onchange: (e) => { if (e.target.checked) S.ticks[l.id + '.' + id] = today(); else delete S.ticks[l.id + '.' + id]; if (!save()) { e.target.checked = !e.target.checked; } say(); } }), h('b', {}, t), h('span', {}, text))),
+      const d = h('details', { id: 'l-' + l.id }, h('summary', {}, l.name, c), ...l.items.map(([id, t, text]) => h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: G.ticked(S, l, id, today()), onchange: (e) => { const n = S.notes.find((x) => x.tick === l.id + '.' + id); if (n) finish(n, e.target.checked); if (e.target.checked) S.ticks[l.id + '.' + id] = today(); else delete S.ticks[l.id + '.' + id]; if (!save()) { e.target.checked = !e.target.checked; } say(); } }), h('b', {}, t), h('span', {}, text))),
         l.days ? h('p', { class: 'dim' }, l.days === 1 ? 'Clears itself the next day.' : l.days === 30 ? 'Clears itself after a month.' : 'Clears itself before the next season.') : '');
       d.open = open ? open === l.id : false; return d;
     })];
@@ -173,7 +182,7 @@
     const set = (id, v) => { if (S.buy[id] === v) delete S.buy[id]; else S.buy[id] = v; if (save()) draw(true); };
     const one = (b) => h('div', { class: 'buy' }, h('b', {}, b.name), h('p', {}, b.text), b.when === 'tune' ? '' : h('div', { class: 'chips' }, h('button', { 'aria-pressed': String(S.buy[b.id] === 'got'), onclick: () => set(b.id, 'got') }, 'Got it'), h('button', { 'aria-pressed': String(S.buy[b.id] === 'no'), onclick: () => set(b.id, 'no') }, 'Not for me')));
     const done = G.BUY.filter((b) => S.buy[b.id]);
-    return [top('Worth getting', true), ...Object.entries(G.WHEN).map(([k, t]) => { const a = G.BUY.filter((b) => b.when === k && !S.buy[b.id]); return a.length ? [h('h2', {}, t), ...a.map(one)] : ''; }),
+    return [top('Worth getting', true), ...Object.entries(G.WHEN).map(([k, t]) => { const a = G.BUY.filter((b) => b.when === k && !S.buy[b.id] && !(b.id === 'plan' && S.cover.some((c) => c.kind === 'warranty'))); return a.length ? [h('h2', {}, t), ...a.map(one)] : ''; }),
       h('h2', {}, 'Leave these in the store'), h('p', {}, 'Oil and fuel additives, engine flushes, and louder parts before the upkeep is done. Fresh oil of the right kind does more than any bottle.'), done.length ? h('details', { style: 'margin-top:18px' }, h('summary', {}, 'Sorted out', h('span', {}, String(done.length))), ...done.map(one)) : ''].flat();
   }
   function historyPage() {
@@ -181,12 +190,49 @@
     return [top('History', true), a.length ? (all ? h('p', { class: 'dim', style: 'margin-top:0' }, '$' + num(year) + ' this year, $' + num(all) + ' in all') : '') : h('p', { class: 'say' }, 'Nothing here yet. Start with what the dealer or the last owner had done: it tells the app what\'s next.'), h('div', { class: 'acts', style: 'margin:14px 0 18px' }, h('button', { class: 'primary', onclick: () => go('add') }, 'Log a service')), ...a.map(entry),
       h('h2', {}, 'Keep a copy'), h('p', {}, 'The app also keeps one in your Downloads, as RallyHUD-garage.json. Send one to your email or Drive now and then: it\'s what you need if you lose the phone. Keep the paper receipts too.'), h('div', { class: 'acts' }, h('button', { onclick: () => app && app.share() }, 'Send a copy'), h('button', { onclick: restore }, 'Restore a copy'))];
   }
+  function notesPage() {
+    const open = S.notes.filter((n) => !n.done).sort((a, b) => (a.date || '9') < (b.date || '9') ? -1 : 1), done = S.notes.filter((n) => n.done).sort((a, b) => (a.done < b.done ? 1 : -1));
+    const one = (n) => h('div', { class: 'row' + (n.done ? ' done' : n.date && n.date <= today() ? ' over' : '') }, h('button', { class: 'what', onclick: () => go('note/' + n.id) }, h('b', {}, n.title || n.text.slice(0, 60)), n.done ? h('span', {}, 'Done on ' + nice(n.done)) : n.date ? h('span', { class: 'st' }, 'Reminder on ' + nice(n.date)) : '', n.title && n.text && !n.done ? h('span', {}, n.text.length > 120 ? n.text.slice(0, 117) + '...' : n.text) : ''),
+      n.done ? '' : h('button', { class: 'small', 'aria-label': 'Done: ' + n.title, onclick: () => { finish(n, true); if (save()) draw(true); } }, 'Done'));
+    return [top('Notes', true), open.length ? '' : h('p', { class: 'say' }, 'Anything about the car you don\'t want to forget. Give it a day, and the app reminds you.'), ...open.map(one), h('div', { class: 'acts', style: 'margin-bottom:22px' }, h('button', { class: 'primary', onclick: () => go('note') }, 'New note')), done.length ? h('details', {}, h('summary', {}, 'Done', h('span', {}, String(done.length))), ...done.map(one)) : ''];
+  }
+  function notePage(id) {
+    const n = id ? S.notes.find((x) => x.id === id) : null; if (id && !n) return [top('Not found')];
+    const title = h('input', { type: 'text', maxlength: 80, value: n ? n.title : '' }), text = h('textarea', { maxlength: 5000, rows: 6 }), date = h('input', { type: 'date', value: n ? n.date : '' }), bad = h('p', { class: 'bad', role: 'alert' }); text.value = n ? n.text : '';
+    const keep = () => { if (!title.value.trim() && !text.value.trim()) { bad.textContent = 'Write something first.'; return null; } const x = n || { id: 'n' + Date.now().toString(36), done: '', tick: '' }; Object.assign(x, { title: title.value.trim(), text: text.value.trim(), date: G.isDay(date.value) ? date.value : '' }); if (!n) S.notes.push(x); return x; };
+    return [top(n ? 'Note' : 'New note'), field('Title', title), field('Note', text), field('Remind me on', date, 'Leave it empty for a note without a reminder.'), bad,
+      h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: () => { if (keep() && save()) history.back(); } }, 'Save'), n ? h('button', { onclick: () => { const x = keep(); if (x) { finish(x, !x.done); if (save()) history.back(); } } }, n.done ? 'Not done after all' : 'Done') : '', n ? h('button', { class: 'danger', onclick: () => { if (confirm('Delete this note?')) { S.notes = S.notes.filter((x) => x !== n); if (save()) history.back(); } } }, 'Delete') : '')];
+  }
+  /** an extended warranty or a prepaid plan. arg: its id, or new-warranty, new-plan, new-oil */
+  function coverPage(arg) {
+    const c = S.cover.find((x) => x.id === arg), kind = c ? c.kind : arg === 'new-warranty' ? 'warranty' : 'plan', war = kind === 'warranty'; if (!c && !/^new-/.test(arg)) return [top('Not found')];
+    const T = (v, n, ph) => h('input', { type: 'text', maxlength: n, value: v || '', placeholder: ph || '' }), v = c || { name: arg === 'new-oil' ? 'Lifetime oil changes' : war ? 'Extended warranty' : '', items: arg === 'new-oil' ? ['oil'] : [], km: null };
+    const name = T(v.name, 60), who = T(v.who, 80), phone = h('input', { type: 'tel', maxlength: 40, value: v.phone || '' }), number = T(v.number, 60), until = h('input', { type: 'date', value: v.until || '' }), km = kmBox(v.km), pay = T(v.pay, 40, war ? '$100 a visit' : ''), text = h('textarea', { maxlength: 5000, rows: 6 }), bad = h('p', { class: 'bad', role: 'alert' }), on = new Set(v.items); text.value = v.text || '';
+    const jobs = h('div', { class: 'chips' }, G.ITEMS.filter((i) => !i.season && !i.after).map((i) => h('button', { type: 'button', 'aria-pressed': String(on.has(i.id)), onclick: (e) => { if (on.has(i.id)) on.delete(i.id); else on.add(i.id); e.currentTarget.setAttribute('aria-pressed', String(on.has(i.id))); } }, i.name)));
+    const tel = c && c.phone.replace(/[^\d+]/g, '');
+    return [top(c ? c.name : war ? 'Extended warranty' : 'Prepaid plan'), tel ? h('a', { class: 'link', href: 'tel:' + tel }, 'Call ' + (c.who || c.phone)) : '',
+      h('p', { class: 'dim' }, war ? 'Copy these from the contract, so you have them at the side of the road.' : 'Read the plan\'s small print for: how late a change may be before the plan ends, where it has to be done, which oil it covers, and whether it pays for more than one every 6 months.'),
+      field('Name', name), war ? '' : h('fieldset', {}, h('legend', {}, 'What does it pay for?'), jobs), field(war ? 'Company' : 'Where?', who), field('Phone', phone), field(war ? 'Contract number' : 'Plan number', number),
+      h('div', { class: 'two' }, field('Ends on', until), field('Ends at, km', km)), h('p', { class: 'dim' }, war ? 'Km as on the odometer. The app tells you two months or 2 500 km before it ends.' : 'Leave both empty if it\'s for as long as you own the car.'),
+      war ? field('Deductible', pay) : '', field(war ? 'What it covers, and what it doesn\'t' : 'Conditions', text, war ? 'Also what it asks of you: service records, who may do repairs, calling before the work starts, and what it says about tuning.' : ''), bad,
+      h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: () => {
+        const n = kmOf(km); if (!name.value.trim()) { bad.textContent = 'Give it a name.'; return; } if (isNaN(n)) { bad.textContent = 'Type the km as a whole number, or leave it empty.'; return; } if (!war && !on.size) { bad.textContent = 'Choose what it pays for.'; return; }
+        const x = { id: c ? c.id : 'c' + Date.now().toString(36), kind, name: name.value.trim(), who: who.value.trim(), phone: phone.value.trim(), number: number.value.trim(), until: G.isDay(until.value) ? until.value : '', km: n, pay: pay.value.trim(), text: text.value.trim(), items: war ? [] : [...on] };
+        if (c) S.cover[S.cover.indexOf(c)] = x; else S.cover.push(x); if (save()) history.back();
+      } }, 'Save'), c ? h('button', { class: 'danger', onclick: () => { if (confirm('Delete "' + c.name + '"?')) { S.cover = S.cover.filter((x) => x !== c); if (save()) history.back(); } } }, 'Delete') : '')];
+  }
+  function covers() {
+    const say = (c) => [c.who, G.ended(c, odo, today()) ? 'ended' : [c.until ? 'until ' + nice(c.until) : '', c.km !== null ? (c.until ? 'or ' : 'until ') + num(c.km) + ' km' : ''].filter(Boolean).join(' ') || (c.kind === 'plan' ? 'for as long as you own it' : 'add when it ends'), c.pay ? 'deductible ' + c.pay : ''].filter(Boolean).join(', ');
+    const list = (k) => S.cover.filter((c) => c.kind === k).map((c) => h('div', { class: 'row' }, h('button', { class: 'what', onclick: () => go('cover/' + c.id) }, h('b', {}, c.name), h('span', {}, cap(say(c))), c.text ? h('span', {}, c.text.length > 120 ? c.text.slice(0, 117) + '...' : c.text) : '')));
+    return [h('h2', {}, 'Extended warranty'), ...list('warranty'), h('div', { class: 'acts', style: 'margin-top:10px' }, h('button', { onclick: () => go('cover/new-warranty') }, S.cover.some((c) => c.kind === 'warranty') ? 'Add another' : 'Add your extended warranty')),
+      h('h2', {}, 'Prepaid plans'), ...list('plan'), h('div', { class: 'acts', style: 'margin-top:10px' }, S.cover.some((c) => c.items.includes('oil')) ? '' : h('button', { onclick: () => go('cover/new-oil') }, 'Add lifetime oil changes'), h('button', { onclick: () => go('cover/new-plan') }, 'Add another plan'))];
+  }
   function carPage() {
     const name = h('input', { type: 'text', maxlength: 40, value: S.car.name }), sold = h('input', { type: 'date', max: today(), value: S.car.sold }), bought = h('input', { type: 'date', max: today(), value: S.car.bought }), keep = () => { S.car = { name: name.value.trim() || 'My WRX', sold: G.isDay(sold.value) ? sold.value : '', bought: G.isDay(bought.value) ? bought.value : '' }; save(); war(); };
     name.onchange = sold.onchange = bought.onchange = keep; const box = h('dl', {}), war = () => box.replaceChildren(...G.warranty(S, odo, today()).map((w) => h('div', {}, h('dt', {}, w.name), h('dd', {}, w.over ? 'Ended' : [w.until ? 'Until ' + nice(w.until) : 'For ' + (w.name[0] === 'W' ? 3 : 5) + ' years from the first sale', w.km ? 'or ' + num(w.km) + ' km' + (w.kmLeft !== null ? ', ' + num(w.kmLeft) + ' km left' : '') : 'any km'].join(' '))))); war();
     const dl = (cls, a) => h('dl', { class: cls }, a.map(([t, d]) => h('div', {}, h('dt', {}, t), h('dd', {}, d))));
     return [top('The car', true), field('Name', name), h('div', { class: 'two' }, field('First sold', sold), field('Yours since', bought)), h('fieldset', {}, h('legend', {}, 'How is it driven?'), planBox(S.plan, (v) => { S.plan = v; save(); })),
-      h('h2', {}, 'Factory warranty'), h('p', {}, 'Whichever comes first. A certified pre-owned car or a protection plan can have more: go by your papers.'), box, h('h2', {}, 'Numbers to have at hand'), h('p', {}, 'For the 2024 WRX with the CVT. The stickers on the car go first.'), dl('spec', G.SPECS), h('h2', {}, 'Good to know about this WRX'), dl('', G.KNOW),
+      h('h2', {}, 'Factory warranty'), h('p', {}, 'Whichever comes first. A certified pre-owned car or a protection plan can have more: go by your papers.'), box, covers(), h('h2', {}, 'Numbers to have at hand'), h('p', {}, 'For the 2024 WRX with the CVT. The stickers on the car go first.'), dl('spec', G.SPECS), h('h2', {}, 'Good to know about this WRX'), dl('', G.KNOW),
       h('h2', {}, 'Where this comes from'), h('p', {}, 'Subaru Canada\'s maintenance guide and warranty booklet, Subaru\'s US booklet and the 2024 owner\'s manual. Where they differ, the earlier date is used. The booklet that came with your car goes first.'), h('a', { class: 'link', href: 'https://techinfo.subaru.com/stis/doc/ownerManual/MSA5M2405A_STIS-opt.pdf' }, '2024 WRX owner\'s manual'), h('a', { class: 'link', href: 'https://www.subaru.ca/WebPage.aspx?WebSiteID=282&WebPageID=23035' }, 'Subaru Canada\'s maintenance guide')];
   }
 
@@ -197,12 +243,12 @@
     if (S.car && !confirm('Replace what\'s here with "' + s.car.name + '", ' + s.log.length + (s.log.length === 1 ? ' service?' : ' services?'))) return; S = s; broken = false; if (save()) { if (app) app.remind(); location.hash = ''; draw(); }
   };
 
-  const TABS = [['', 'Due', duePage], ['checks', 'Checks', checksPage], ['buy', 'To get', buyPage], ['history', 'History', historyPage], ['car', 'Car', carPage]];
+  const TABS = [['', 'Due', duePage], ['checks', 'Checks', checksPage], ['buy', 'To get', buyPage], ['notes', 'Notes', notesPage], ['history', 'History', historyPage], ['car', 'Car', carPage]];
   let spot = {}, at = null;
   function draw(stay) {
     const [a, ...b] = location.hash.slice(1).split('/'), arg = b.join('/'), y = scrollY; if (at !== null && !stay) spot[at] = y;
     const ready = S.car && odo, tab = TABS.find((t) => t[0] === a); let p;
-    if (!ready) p = start(); else if (tab) p = tab[2](arg); else if (a === 'item') p = itemPage(arg); else if (a === 'add') p = addPage(arg, null); else if (a === 'log') p = addPage('', arg); else if (a === 'odo') p = odoPage(); else if (a === 'own') p = ownPage(); else p = duePage();
+    if (!ready) p = start(); else if (tab) p = tab[2](arg); else if (a === 'item') p = itemPage(arg); else if (a === 'add') p = addPage(arg, null); else if (a === 'log') p = addPage('', arg); else if (a === 'note') p = notePage(arg); else if (a === 'cover') p = coverPage(arg); else if (a === 'odo') p = odoPage(); else if (a === 'own') p = ownPage(); else p = duePage();
     $('main').replaceChildren(...p.flat(3).filter((x) => x !== '' && x !== null && x !== undefined)); $('tabs').hidden = !ready || !tab;
     $('tabs').replaceChildren(...TABS.map(([id, t]) => h('button', { 'aria-current': id === a ? 'page' : false, onclick: () => { if (id !== a) location.replace('#' + id); } }, t)));
     at = location.hash; scrollTo(0, stay ? y : tab ? spot[at] || 0 : 0); if (a === 'checks' && arg) { const d = $('l-' + arg); if (d) d.scrollIntoView(); }
