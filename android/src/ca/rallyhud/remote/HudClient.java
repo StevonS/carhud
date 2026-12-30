@@ -20,6 +20,8 @@ public class HudClient {
     private volatile String good;
     public volatile String page = "";
     public volatile boolean voice = true;
+    /** the Evangelion HUD: it changes its screens by itself and has no co-driver */
+    public volatile boolean plain;
     /** the HUD's own version, and the app version that goes with it */
     public volatile String hudVersion = "", appVersion = "";
     /** is `a` newer than `b`? 3.10 is newer than 3.9 */
@@ -43,6 +45,7 @@ public class HudClient {
         String s = call(o, "GET", "/api/rally", null);
         String p = find(s, "\"page\":\"([a-z]+)\""), v = find(s, "\"voice\":(true|false)");
         String hv = find(s, "\"hudVersion\":\"([\\d.]+)\""), av = find(s, "\"appVersion\":\"([\\d.]+)\"");
+        plain = s.contains("\"pages\":[]");
         if (hv != null) hudVersion = hv;
         if (av != null) appVersion = av;
         if (p != null) page = p;
@@ -64,6 +67,10 @@ public class HudClient {
     public String trip(Opener o) throws IOException { return call(o, "GET", "/api/trips/report", null); }
     /** the car right now: readings and tips, as JSON */
     public String live(Opener o) throws IOException { Tunnel t = line(); return t != null ? t.call("GET", "/api/live", null, 3000) : wifi(o, "GET", "/api/live", null); }
+    /** what the Drive screen shows, as JSON */
+    public String drive(Opener o) throws IOException { Tunnel t = line(); return t != null ? t.call("GET", "/api/drive", null, 3000) : wifi(o, "GET", "/api/drive", null); }
+    /** how an update is getting on, or (with a body) starts one */
+    public String update(Opener o, String body) throws IOException { Tunnel t = line(); return t != null ? t.call(body == null ? "GET" : "POST", "/api/phone/update", body, body == null ? 5000 : 25000) : wifi(o, body == null ? "GET" : "POST", "/api/phone/update", body); }
     /** the recorded trips, for TripStore */
     public String trips(Opener o, String method, String path, String body, int ms) throws IOException { Tunnel t = line(); return t != null ? t.call(method, path, body, ms) : wifi(o, method, path, body); }
     public String maps(Opener o, String json) throws IOException { return call(o, "POST", "/api/phone/gmaps", json == null ? "{\"end\":true}" : json); }
@@ -113,7 +120,7 @@ public class HudClient {
     private String one(Opener o, String host, String method, String path, String body) throws IOException {
         HttpURLConnection c = o.open(new URL("http://" + host + path));
         try {
-            c.setConnectTimeout(2500); c.setReadTimeout(body != null && body.length() > 100000 || path.startsWith("/api/trips/") ? 20000 : 3000); c.setRequestMethod(method);
+            c.setConnectTimeout(2500); c.setReadTimeout(body != null && body.length() > 100000 || path.startsWith("/api/trips/") || path.equals("/api/phone/track") ? 20000 : 3000); c.setRequestMethod(method);
             if (body != null) { byte[] b = body.getBytes("UTF-8"); c.setDoOutput(true); c.setRequestProperty("Content-Type", "application/json"); c.setFixedLengthStreamingMode(b.length); c.getOutputStream().write(b); }
             int code = c.getResponseCode();
             if (code != 200) throw new IOException("the HUD answered " + code);

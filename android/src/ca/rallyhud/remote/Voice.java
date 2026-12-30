@@ -37,7 +37,7 @@ final class Voice {
         if (ears != null && ears.isAlive()) return;
         ears = new Thread("ears") { @Override public void run() {
             while (on) {
-                if (!hud.reachable()) { try { Thread.sleep(3000); } catch (InterruptedException e) { /* look at `on` again */ } continue; }
+                if (!hud.reachable() || hud.client.plain) { try { Thread.sleep(3000); } catch (InterruptedException e) { /* look at `on` again */ } continue; }
                 try {
                     hud.client.listen(hud, new HudClient.Ear() {
                         @Override public void open() { }

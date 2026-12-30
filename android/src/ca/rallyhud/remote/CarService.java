@@ -62,6 +62,8 @@ public class CarService extends MediaBrowserService {
             l.add(item(TAB_LIVE, "Live", null, R.drawable.tab_live, MediaItem.FLAG_BROWSABLE));
             l.add(item(TAB_CAR, "Garage", null, R.drawable.tab_car, MediaItem.FLAG_BROWSABLE));
             l.add(item(TAB_MORE, "Controls", null, R.drawable.tab_more, MediaItem.FLAG_BROWSABLE));
+        } else if (c.plain && (TAB_PAGES.equals(parent) || TAB_MORE.equals(parent))) {
+            l.add(item(TAB_LIVE, "This HUD changes its screens by itself", "Live readings are in the Live tab", R.drawable.tab_pages, MediaItem.FLAG_BROWSABLE));
         } else if (TAB_PAGES.equals(parent)) {
             for (int i = 0; i < HudClient.PAGES.length; i++)
                 l.add(item(HudClient.PAGES[i], HudClient.NAMES[i], HudClient.PAGES[i].equals(c.page) ? "On the HUD" : null, icon(HudClient.PAGES[i]), MediaItem.FLAG_PLAYABLE));

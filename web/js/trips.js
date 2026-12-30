@@ -9,7 +9,7 @@
   const { h, $ } = CarHud, page = $('#page'), NS = 'http://www.w3.org/2000/svg';
   const S = (tag, a, ...kids) => { const e = document.createElementNS(NS, tag); Object.entries(a || {}).forEach(([k, v]) => { if (k.startsWith('on')) e[k] = v; else if (v !== null && v !== undefined) e.setAttribute(k, v); }); kids.forEach((k) => e.append(k)); return e; };
   const isN = (x) => typeof x === 'number' && isFinite(x);
-  const RAMP = ['#1757ac', '#1b64be', '#2370cd', '#338ced', '#519ced', '#6aabf1', '#84b9f3', '#9dc8f7', '#b6d5f8', '#cce3fd'];
+  const C = (n) => getComputedStyle(document.documentElement).getPropertyValue('--' + n).trim(), RAMP = C('ramp').split(',').map((c) => c.trim());
   let days = 30, timer = null, seq = 0;
 
   /* ---------- words ---------- */
@@ -156,7 +156,7 @@
       const unit = o.unit !== undefined ? o.unit : meta[series[0][0]].unit, d = o.d === undefined ? 0 : o.d, w = W, H = o.h || 150, L = 44, B = 22, P = 8, all = series.flatMap(([k]) => c[k].filter(isN));
       const lo = Math.min(...all, o.zero === false ? Infinity : 0), hi = Math.max(...all), ys = ticks(lo, hi, 3), y0 = ys[0], y1 = ys[ys.length - 1], x = (i) => L + (w - L - 6) * r.t[i] / T, y = (v) => P + (H - P - B) * (1 - (v - y0) / (y1 - y0));
       const svg = S('svg', { viewBox: '0 0 ' + w + ' ' + H, height: H }), read = h('div', { class: 'read' });
-      ys.forEach((v) => svg.append(S('line', { x1: L, x2: w, y1: y(v), y2: y(v), stroke: v === 0 && y0 < 0 ? '#55708a' : 'var(--grid)' }), S('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end' }, n1(v, decimals(ys)))));
+      ys.forEach((v) => svg.append(S('line', { x1: L, x2: w, y1: y(v), y2: y(v), stroke: v === 0 && y0 < 0 ? 'var(--dim)' : 'var(--grid)' }), S('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end' }, n1(v, decimals(ys)))));
       xt.forEach((v, i) => svg.append(S('text', { x: L + (w - L - 6) * v * 60 / T, y: H - 4, 'text-anchor': i ? 'middle' : 'start' }, i ? n1(v, decimals(xt)) : '0 min')));
       const col = (i) => 'var(--s' + (i + 1) + ')';
       series.forEach(([k], j) => {
@@ -166,7 +166,7 @@
         if (series.length === 1 && o.zero !== false) svg.append(S('path', { d: fill, fill: col(j), 'fill-opacity': 0.1 }));
         svg.append(S('path', { d: p, fill: 'none', stroke: col(j), 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
       });
-      const hair = S('line', { y1: P, y2: H - B, stroke: '#a9b7c2', visibility: 'hidden' }), dots = series.map((_, j) => S('circle', { r: 5, fill: col(j), stroke: 'var(--bg)', 'stroke-width': 2, visibility: 'hidden' })); svg.append(hair, ...dots);
+      const hair = S('line', { y1: P, y2: H - B, stroke: 'var(--dim)', visibility: 'hidden' }), dots = series.map((_, j) => S('circle', { r: 5, fill: col(j), stroke: 'var(--bg)', 'stroke-width': 2, visibility: 'hidden' })); svg.append(hair, ...dots);
       const f = (v) => n1(v, d), tell = (i) => read.replaceChildren(...series.map(([k, name], j) => {
         const v = i === null ? null : c[k][i], a = st[k];
         return h('span', {}, series.length > 1 ? h('i', { class: 'key', style: 'background:' + col(j) }) : '', i === null ? (series.length > 1 ? name : (a ? (o.both ? f(a.min) + ' to ' : 'highest ') : '')) : h('b', {}, isN(v) ? f(v) + ' ' + unit : 'no reading'), i === null ? (series.length > 1 ? '' : a ? h('b', {}, f(a.max) + ' ' + unit) : '') : series.length > 1 ? ' ' + name : '');
@@ -210,14 +210,14 @@
       const g = cv.getContext('2d'), R = Math.min(2, window.devicePixelRatio || 1); W = cv.clientWidth; H = cv.clientHeight; if (!W) return; cv.width = W * R; cv.height = H * R; g.scale(R, R);
       z = Math.min((W - 48) / Math.max(x1 - x0, 1e-5), (H - 62) / Math.max(y1 - y0, 1e-5)); to = (p) => [W / 2 + (p[0] - (x0 + x1) / 2) * z, (H - 16) / 2 - (p[1] - (y0 + y1) / 2) * z];
       const key = pick.value, col = r.cols[key] || [], v = col.filter(isN), a = Math.min(...v), b = Math.max(...v), d = b - a < 5 ? 1 : 0; lo.textContent = n1(a, d); hi.textContent = n1(b, d) + ' ' + (meta[key] ? meta[key].unit : '');
-      g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#2b3f50'; g.lineWidth = 9; g.beginPath(); P.forEach((p, i) => { const q = to(p); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.stroke();
+      g.lineCap = g.lineJoin = 'round'; g.strokeStyle = C('track'); g.lineWidth = 9; g.beginPath(); P.forEach((p, i) => { const q = to(p); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.stroke();
       g.lineWidth = 5; for (let i = 1; i < P.length; i++) { const x = col[P[i][2]], s = isN(x) && b > a ? (x - a) / (b - a) : 0, m = to(P[i - 1]), n = to(P[i]); g.strokeStyle = RAMP[Math.min(9, Math.floor(s * 10))]; g.beginPath(); g.moveTo(m[0], m[1]); g.lineTo(n[0], n[1]); g.stroke(); }
-      const mark = (p, t, up) => { const q = to(p); g.fillStyle = '#f3f6f8'; g.strokeStyle = '#14202b'; g.lineWidth = 2; g.beginPath(); g.arc(q[0], q[1], 6, 0, 7); g.fill(); g.stroke(); g.font = '600 13px system-ui, sans-serif'; const w = g.measureText(t).width, x = q[0] + w + 16 > W ? q[0] - w - 11 : q[0] + 11, y = q[1] + (up ? -9 : 17); g.lineWidth = 4; g.strokeText(t, x, y); g.fillText(t, x, y); };
+      const mark = (p, t, up) => { const q = to(p); g.fillStyle = C('text'); g.strokeStyle = C('bg'); g.lineWidth = 2; g.beginPath(); g.arc(q[0], q[1], 6, 0, 7); g.fill(); g.stroke(); g.font = '600 13px system-ui, sans-serif'; const w = g.measureText(t).width, x = q[0] + w + 16 > W ? q[0] - w - 11 : q[0] + 11, y = q[1] + (up ? -9 : 17); g.lineWidth = 4; g.strokeText(t, x, y); g.fillText(t, x, y); };
       mark(P[0], 'Start', true); mark(P[P.length - 1], r.live ? 'Now' : 'End', false);
-      const metre = z / 111195, want = [50, 100, 200, 500, 1000, 2000, 5000, 1e4, 2e4, 5e4, 1e5, 2e5].filter((m) => m * metre < W * 0.35).pop() || 50; g.strokeStyle = '#a9b7c2'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(4, H - 10); g.lineTo(4, H - 5); g.lineTo(4 + want * metre, H - 5); g.lineTo(4 + want * metre, H - 10); g.stroke(); g.fillStyle = '#a9b7c2'; g.font = '12px system-ui, sans-serif'; g.fillText(want < 1000 ? want + ' m' : want / 1000 + ' km', 9, H - 11);
+      const metre = z / 111195, want = [50, 100, 200, 500, 1000, 2000, 5000, 1e4, 2e4, 5e4, 1e5, 2e5].filter((m) => m * metre < W * 0.35).pop() || 50; g.strokeStyle = C('dim'); g.lineWidth = 1.5; g.beginPath(); g.moveTo(4, H - 10); g.lineTo(4, H - 5); g.lineTo(4 + want * metre, H - 5); g.lineTo(4 + want * metre, H - 10); g.stroke(); g.fillStyle = C('dim'); g.font = '12px system-ui, sans-serif'; g.fillText(want < 1000 ? want + ' m' : want / 1000 + ' km', 9, H - 11);
       base = g.getImageData(0, 0, cv.width, cv.height); dot();
     }
-    function dot() { if (!base) return; const g = cv.getContext('2d'); g.putImageData(base, 0, 0); if (cur === null) return; let p = P[0]; for (const q of P) { if (q[2] > cur) break; p = q; } const q = to(p); g.fillStyle = '#ffd21f'; g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.beginPath(); g.arc(q[0], q[1], 8, 0, 7); g.fill(); g.stroke(); }
+    function dot() { if (!base) return; const g = cv.getContext('2d'); g.putImageData(base, 0, 0); if (cur === null) return; let p = P[0]; for (const q of P) { if (q[2] > cur) break; p = q; } const q = to(p); g.fillStyle = C('accent'); g.strokeStyle = C('text'); g.lineWidth = 2.5; g.beginPath(); g.arc(q[0], q[1], 8, 0, 7); g.fill(); g.stroke(); }
     links.push((i) => { cur = i; dot(); });
     const near = (e) => { if (!to) return; const b = cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; let best = null, bd = 1600; P.forEach((p) => { const q = to(p), d = (q[0] - x) ** 2 + (q[1] - y) ** 2; if (d < bd) { bd = d; best = p[2]; } }); if (best !== null) at(best); else if (e.pointerType === 'mouse') at(null); };
     cv.onpointerdown = near; cv.onpointermove = (e) => { if (e.pointerType === 'mouse' || e.buttons) near(e); };

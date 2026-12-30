@@ -218,7 +218,9 @@ class Trips {
         let f = this.file(id, '.jsonl.gz'), b;
         if (fs.existsSync(f)) b = await new Promise((ok, no) => fs.readFile(f, (e, d) => (e ? no(e) : zlib.gunzip(d, (e2, x) => (e2 ? no(e2) : ok(x))))));
         else { f = this.file(id, '.jsonl'); if (!fs.existsSync(f)) throw new Error('no such trip'); await this.busy; b = await fs.promises.readFile(f); }
-        const lines = b.toString().split('\n'); let keys = null;
+        const lines = b.toString().split('\n'); let keys = null, filled = 0;
+        // where the phone was while the line was down (fill() below): these lines come after the rows they belong to
+        const later = new Map(); if (b.includes('{"e":"gps"')) for (const l of lines) if (l.startsWith('{"e":"gps"')) try { JSON.parse(l).fix.forEach((x) => later.set(Math.round(x[0]), x)); } catch (e) { /* cut off */ }
         for (let i = 0; i < lines.length; i++) {
             if (i % 400 === 399) await new Promise((ok) => setImmediate(ok));
             const l = lines[i]; if (!l) continue;
@@ -226,14 +228,38 @@ class Trips {
             if (!keys || l[0] !== '[' || l[l.length - 1] !== ']') continue;                   // cut off when the power went
             const c = l.slice(1, -1).split(','), r = { t: Number(c[0]) }; if (c.length !== keys.length + 1) continue;
             for (let k = 0; k < keys.length; k++) r[keys[k]] = c[k + 1] === '' ? null : Number(c[k + 1]);
+            if (later.size && r.lat === null) {
+                const n = Math.round(r.t), x = later.get(n) || later.get(n - 1) || later.get(n + 1);
+                if (x) { [r.lat, r.lon, r.accuracy, r.gpsSpeed, r.heading, r.alt] = x.slice(1); if (r.speed === null) r.speed = r.gpsSpeed; filled++; }
+            }
             row(r);
         }
         if (!keys) throw new Error('empty');
+        return filled;
+    }
+    /**
+     * fixes the phone took while the HUD couldn't hear it: [[its clock in ms, lat, lon, accuracy, km/h, heading, height], ...].
+     * They go into the trips they belong to, also ones from other days. Sent twice does no harm.
+     */
+    async fill(fixes) {
+        const good = (Array.isArray(fixes) ? fixes : []).filter((x) => Array.isArray(x) && x[0] > 1.7e12 && x[0] < 4e12 && Math.abs(x[1]) <= 90 && Math.abs(x[2]) <= 180).slice(0, 5000), used = new Set(); let filled = 0;
+        const cut = (start, last) => good.filter((x) => { const t = (x[0] - start) / 1000; if (t < -1 || t > last + 2) return false; used.add(x); return true; }).map((x) => [round((x[0] - start) / 1000, 1), round(x[1], 6), round(x[2], 6), round(x[3], 1), round(x[4], 1), round(x[5], 0), round(x[6], 1)]);
+        const t = this.now; if (t && t.sure) { const f = cut(t.start, this.up() - t.up0); if (f.length) { t.lines.push(JSON.stringify({ e: 'gps', fix: f })); this._flush(t); await this.busy; filled += f.length; } }
+        for (const s of Array.from(this.all.values())) {
+            if (!s.clock) continue; const f = cut(s.start, s.last); if (!f.length) continue;
+            const gz = this.file(s.id, '.jsonl.gz'); if (!fs.existsSync(gz)) continue;
+            // a gzip file may have several parts, so the trip itself isn't packed again. On the card before the old one goes
+            const h = await fs.promises.open(gz + '.part', 'w'); try { await h.writeFile(Buffer.concat([await fs.promises.readFile(gz), zlib.gzipSync(JSON.stringify({ e: 'gps', fix: f }) + '\n')])); await h.sync(); } finally { await h.close(); }
+            if (!this.all.has(s.id)) { fs.rmSync(gz + '.part', { force: true }); continue; } fs.renameSync(gz + '.part', gz);
+            const n = await this._sum(s.id); if (!this.all.has(s.id)) continue; if (n.fixes === (s.fixes || 0)) continue;
+            filled += n.fixes - (s.fixes || 0); n.name = s.name; n.start = s.start; n.clock = true; n.grades = this._grade(n.m, n); this.all.set(s.id, n); this._write(n);
+        }
+        return { filled, used: used.size };
     }
     async _sum(id) {
         const s = { id, name: '', start: 0, clock: false, boot: '', up0: 0, duration: 0, last: 0, moving: 0, dist: 0, stops: 0, climb: null, fuel: null, fuelEst: false, runs: {}, calls: 0, stats: {}, preview: [] };
         const grader = new Grader(this.limits()); const track = []; let prev = null, still = 0, low = null, climb = 0, smooth = null;
-        await this._read(id, (r) => {
+        s.fixes = await this._read(id, (r) => {
             grader.row(r); const dt = prev ? Math.min(5, r.t - prev.t) : 0; s.last = r.t; if (r.rpm > 300 || r.speed > 1) s.duration = r.t; if (isNum(r.dist)) s.dist = r.dist * 1000;
             if (r.speed > 1) { s.moving += dt; still = 0; } else if (isNum(r.speed)) { still += dt; if (still >= 3 && still - dt < 3 && s.dist > 20) s.stops++; }
             if (isNum(r.fuelUsed)) { s.fuel = r.fuelUsed; if (!isNum(r.fuelRate)) s.fuelEst = true; }

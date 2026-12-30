@@ -348,6 +348,10 @@ class AppLine(dbus.service.Object):
         super().__init__(bus, self.PATH)
         self.owner = owner
         self.links = {}
+        try:                    # the Pi's way out through the phone, for updates
+            bt_link.Proxy(lambda: next((x for x in list(self.links.values()) if x and not x.dead), None))
+        except OSError as e:
+            log('warn', 'updates over Bluetooth: no proxy (%s)' % e)
 
     @dbus.service.method('org.bluez.Profile1', in_signature='oha{sv}', out_signature='')
     def NewConnection(self, device, fd, props):

@@ -24,6 +24,16 @@ function rig(dir, o) { const c = { up: 100, date: 1.75e12, log: [] }; const T = 
         const d = mk(), c = rig(d); await c.T.ready; c.drive(200, 50); await wait(80);
         const f = fs.readdirSync(d)[0]; fs.appendFileSync(path.join(d, f), '[201.1,50,2.7'); const e = rig(d, { boot: 'b2', up: () => 20 }); await e.T.ready;
         const s = e.T.list().trips[0]; assert(s.duration > 190 && s.duration <= 201, s.duration); assert(s.dist > 2600); assert(!e.T.now); });
+    await ok('the line dropped: the phone fills the gap later, in this trip and in one from days ago', async () => {
+        const d = mk(), c = rig(d); await c.T.ready; c.T.clock(1.75e12 + 5000); const wall = () => c.T.wall();
+        const lost = (secs, speed) => { const f = []; for (let i = 0; i < secs; i++) { f.push([Math.round(wall() + 500), c.lat, -80.3, 5, speed, 90, 300]); c.drive(1, speed, { gps: false }); } return f; };
+        c.drive(100, 60); const one = lost(200, 60); c.drive(100, 60); await c.T.end(); const s = c.T.list().trips[0], g0 = await c.T.get(s.id), rev = c.T.revision(); assert.strictEqual(s.fixes, 0);
+        c.up += 4000; c.drive(100, 40); const two = lost(60, 40); c.drive(30, 40);
+        const r = await c.T.fill(one.concat(two, [[1.6e12, 1, 1], 'x', [wall() + 9e8, 43, -80, 1, 1, 1, 1]])); assert.strictEqual(r.used, 260); assert(r.filled >= 255, r.filled);
+        const l = c.T.list().trips[0]; assert(l.fixes >= 195 && l.fixes <= 200, l.fixes); assert.notStrictEqual(c.T.revision(), rev); assert.strictEqual(l.dist, s.dist); assert.strictEqual(l.start, s.start); assert(l.grades);
+        const g = await c.T.get(s.id); assert(g.track.length > g0.track.length + 150); assert(/300/.test((await c.T.csv(s.id)).split('\n')[250]));
+        assert.strictEqual((await c.T.fill(one)).filled, 0);                                       // sent twice
+        await c.T.end(); assert(c.T.list().trips[0].fixes >= 55); const e = rig(d, { boot: 'b9' }); await e.T.ready; assert.strictEqual(e.T.list().trips.length, 2); assert((await e.T.get(s.id)).track.length === g.track.length); assert(!fs.readdirSync(d).some((f) => /part/.test(f))); });
     await ok('an update in the middle: the same trip carries on', async () => {
         const d = mk(), c = rig(d); await c.T.ready; c.drive(100, 50); await wait(50); c.T.stop(); const e = rig(d); e.up = c.up + 20; await e.T.ready; assert(e.T.now); e.lat = c.lat; e.drive(100, 50); await e.T.end();
         const l = e.T.list().trips; assert.strictEqual(l.length, 1); assert(Math.abs(l[0].dist - 2778) < 50, l[0].dist); assert(Math.abs(l[0].duration - 220) < 3); });

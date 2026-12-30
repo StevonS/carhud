@@ -105,7 +105,7 @@ Soldering iron and solder · multimeter · wire stripper and crimper · heat gun
    ```
    To change it: `carhud wifi password`.
 
-Updating later is always `carhud update`. Your settings in `/etc/carhud.conf` are kept.
+Updating later: **Updates** in the phone app, or `carhud update`. Your settings in `/etc/carhud.conf` are kept.
 
 ---
 
@@ -298,7 +298,7 @@ Pick a bolt that goes into bare body metal near the fuse box or behind the dash.
 - **Key on:** everything powers up; the HUD shows within about 40 seconds.
 - **Key off** (once the shutdown service is out): the debug LCD counts down 10 seconds, the Pi shuts down, then the relay switches everything off. Turning the key back on during the countdown cancels it.
 - **Phone:** Bluetooth reconnects by itself. For GPS and navigation, join the CarHUD hotspot. It starts by itself about a minute after home Wi-Fi is gone.
-- **Updates:** at home on your Wi-Fi, run `carhud update`.
+- **Updates:** in the phone app, anywhere with mobile data, or `carhud update` at home on your Wi-Fi.
 
 ### Android Auto and the HUD on the same phone
 
@@ -411,6 +411,23 @@ If a route is also running in RallyHUD, the HUD shows whichever was started last
 | not sent: the HUD can't be reached | The Bluetooth link: see the top of the app |
 
 ---
+
+### Updating from the phone
+
+**Updates** in the app has a **Check for updates** button. Nothing checks or installs by itself. When there's something new, **Update the HUD** makes the Pi fetch it from GitHub over Bluetooth, with your phone's mobile data. Do it parked, and keep the car's power on until it says it went well. **Get app** downloads the new app in your browser.
+
+- **It needs one `carhud update` first,** which asks for your password a last time. That allows the HUD to run a single thing without it: `/usr/local/sbin/carhud-apply`, which updates this project from GitHub or restarts the Pi, and takes no other orders. Your password and `sudo` stay as they are.
+- The connection is encrypted between the Pi and GitHub: the phone passes it on and can't change it. The way out only reaches GitHub, and only works over Bluetooth with a paired phone.
+- Now and then an update brings new system packages. Those are too big for Bluetooth, and the app then asks for one `carhud update` on Wi-Fi.
+- `PHONE_UPDATES=0` in `/etc/carhud.conf`, then `carhud update`, takes the permission away.
+
+### The phone as the car's screen
+
+**Drive screen on this phone** is for a phone in a holder, without Android Auto: speed, the next turn, the co-driver's next notes, boost and temperatures, warnings, and buttons for the HUD's pages. Set it up before you drive off. The voice comes out of the phone. Without the HUD it shows the phone's own speed and Google Maps' next turn.
+
+### When the connection drops on a drive
+
+The Pi keeps recording the car, and the phone keeps recording where you are. At the next connection, even days later, the phone hands over the missing part of the route, the Pi puts it into the trip, and the app copies the finished trip again. **Trips** on the home screen says when something is still waiting. What neither of them saw stays empty: with the Pi off there are no engine readings.
 
 ### The Garage
 

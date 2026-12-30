@@ -26,4 +26,5 @@ zipalign -f 4 "$OUT/m.apk" "$OUT/b.apk"
 KEY=${RALLYHUD_KEY:-$HOME/.rallyhud/key.jks}
 [ -f "$KEY" ] || { mkdir -p "$(dirname "$KEY")"; keytool -genkeypair -keystore "$KEY" -storepass rallyhud -alias k -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=RallyHUD" 2>/dev/null; }
 apksigner sign --ks "$KEY" --ks-pass pass:rallyhud --min-sdk-version 26 --out "$APK" "$OUT/b.apk"
+sed -n 's/.*android:versionName="\([0-9.]*\)".*/\1/p' AndroidManifest.xml > ../web/phone/app-version.txt       # what the HUD and the app's Updates page go by
 rm -rf "$OUT" "$APK.idsig"; ls -l "$APK"

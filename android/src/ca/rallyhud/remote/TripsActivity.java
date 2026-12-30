@@ -31,7 +31,7 @@ public class TripsActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return outside(r.getUrl()); }
             @SuppressWarnings("deprecation") @Override public boolean shouldOverrideUrlLoading(WebView v, String u) { return outside(Uri.parse(u)); }
         });
-        web.loadUrl("file:///android_asset/trips.html");
+        web.loadUrl(Look.page(this, "trips"));
     }
     /** nothing else opens in here: this page can read and delete the trips */
     private boolean outside(Uri u) { if ("rallyhud".equals(u.getScheme())) finish(); return true; }

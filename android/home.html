@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RallyHUD</title>
+<script>document.documentElement.dataset.look = (/[?&]look=([a-z]+)/.exec(location.search) || [0, 'night'])[1];</script>
 <!-- The app's own two screens: home (for driving) and setup. Part of the app, so they work without the Pi. build.sh puts
      web/css/app.css and its fonts in here. MainActivity calls show(state) and hears taps through RallyHUD.act(name, value). -->
 <style>/*APP.CSS*/</style>
@@ -15,16 +16,16 @@
   h2.part { padding-top: 24px; }
   /* the pages, as the HUD draws them */
   .pages { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-  .pages button { --a: var(--accent); --b: var(--text); --c: #ff5a4c; flex-direction: column; gap: 8px; padding: 16px 4px 13px; min-height: 124px; background: var(--panel); font: 600 21px/1 var(--head); }
+  .pages button { --a: var(--mark); --b: var(--text); --c: #ff5a4c; flex-direction: column; gap: 8px; padding: 16px 4px 13px; min-height: 124px; background: var(--panel); font: 600 21px/1 var(--head); }
   .pages svg { width: 58px; height: 58px; } .pages button:active { background: var(--panel2); }
   .pages button[aria-pressed=true] { --a: var(--on); --b: var(--on); --c: var(--on); background: var(--accent); color: var(--on); font-weight: 700; }
   body:not(.up) .pages { opacity: .5; }
-  .todo { width: 100%; justify-content: flex-start; text-align: left; gap: 14px; margin-bottom: 18px; background: var(--warn); color: #1b1206; padding: 12px 16px; } .todo:active { background: #e88a3d; } .todo b { display: block; font: 700 21px/1.15 var(--head); } .todo span span { font-weight: 400; font-size: 15px; } .todo svg { margin-left: auto; }
+  .todo { width: 100%; justify-content: flex-start; text-align: left; gap: 14px; margin-bottom: 18px; background: var(--warn); color: var(--onwarn); padding: 12px 16px; } .todo:active { opacity: .85; } .todo b { display: block; font: 700 21px/1.15 var(--head); } .todo span span { font-weight: 400; font-size: 15px; } .todo svg { margin-left: auto; }
   .pages { margin-bottom: 20px; }
-  .find { width: 100%; justify-content: flex-start; margin: 0 0 10px; gap: 12px; min-height: 58px; font-weight: 500; font-size: 17px; } .find svg { width: 22px; height: 22px; color: var(--accent); }
+  .find { width: 100%; justify-content: flex-start; margin: 0 0 10px; gap: 12px; min-height: 58px; font-weight: 500; font-size: 17px; } .find svg { width: 22px; height: 22px; color: var(--mark); }
   .line { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 76px; padding: 14px 0; border-radius: 0; background: none; border-bottom: 1px solid var(--line); text-align: left; justify-content: flex-start; font-weight: 400; } .line:last-child { border-bottom: 0; }
   button.line:hover { border-color: var(--line); } button.line:active { background: var(--panel); } .line > div { flex: 1; min-width: 0; } .line b { display: block; font: 700 23px/1.15 var(--head); } .line span { color: var(--dim); font-size: 15px; line-height: 1.4; display: block; } .line .go { flex: none; width: 12px; color: var(--dim); }
-  .line > .grade { flex: none; font: 700 46px/1 var(--head); color: var(--accent); min-width: 44px; text-align: right; }
+  .line > .grade { flex: none; font: 700 46px/1 var(--head); color: var(--mark); min-width: 44px; text-align: right; }
   .switch { flex: none; width: 58px; min-height: 34px; height: 34px; padding: 0; border-radius: 17px; background: var(--line); position: relative; } .switch::after { content: ''; position: absolute; left: 4px; top: 4px; width: 26px; height: 26px; border-radius: 50%; background: var(--text); transition: transform .15s; } .switch::before { content: ''; position: absolute; inset: -9px; }
   .switch[aria-checked=true] { background: var(--accent); } .switch[aria-checked=true]::after { transform: translateX(24px); background: var(--on); }
   .small { min-height: 40px; padding: 8px 14px; font-size: 15px; }
@@ -35,6 +36,10 @@
   details { margin-top: 0; } .acts + details, p + details { margin-top: 10px; } summary { color: var(--text); font-weight: 600; font-size: 15px; min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; } summary::-webkit-details-marker { display: none; } summary::before { content: ''; width: 7px; height: 7px; border: solid var(--dim); border-width: 0 2px 2px 0; transform: rotate(-45deg); margin: 0 4px 0 2px; } details[open] > summary::before { transform: rotate(45deg); }
   ol { margin: 4px 0 0; padding-left: 22px; color: var(--dim); font-size: 15px; } li { margin-bottom: 8px; } li::marker { color: var(--text); font-weight: 600; }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.55 system-ui, Roboto, sans-serif; color: var(--dim); margin: 0 0 12px; }
+  .looks { display: grid; gap: 10px; } .looks button { width: 100%; justify-content: flex-start; gap: 16px; padding: 14px 16px; text-align: left; background: var(--panel); font: 700 22px/1.15 var(--head); } .looks button[aria-pressed=true] { box-shadow: inset 0 0 0 3px var(--mark); } .looks span { display: block; font: 400 15px/1.35 system-ui, Roboto, sans-serif; color: var(--dim); margin-top: 2px; } .looks i { flex: none; display: flex; width: 84px; height: 52px; border-radius: 9px; overflow: hidden; border: 1px solid var(--line); } .looks i b { flex: 1; } .looks i b:last-child { flex: .45; }
+  .ver { border-top: 1px solid var(--line); padding: 18px 0; } .ver:first-of-type { border-top: 0; } .ver h2 { font-size: 24px; } .ver p { font-size: 16px; margin-top: 4px; color: var(--dim); } .ver .acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; } .ver .bad { color: var(--err); font-weight: 600; } .ver .good { color: var(--ok); font-weight: 600; }
+  .run { height: 8px; border-radius: 4px; background: var(--panel2); overflow: hidden; margin-top: 14px; } .run i { display: block; width: 35%; height: 100%; border-radius: 4px; background: var(--accent); animation: run 1.6s ease-in-out infinite alternate; } @keyframes run { to { transform: translateX(186%); } } @media (prefers-reduced-motion: reduce) { .run i { width: 100%; } }
+  #news h3 { font-size: 21px; margin: 16px 0 4px; } #news ul { margin: 0; padding-left: 20px; color: var(--dim); font-size: 15px; } #news li { margin-bottom: 6px; }
   .about { color: var(--dim); font-size: 14px; padding-top: 22px; border-top: 1px solid var(--line); }
 </style>
 </head>
@@ -42,15 +47,29 @@
 <main id="home">
   <div class="top"><h1 class="name" id="car">RallyHUD</h1><span class="km" id="km"></span></div>
   <button class="garage" id="garage" data-act="garage"><div><b id="gName">Garage</b><span id="gNote"></span></div><svg class="go" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m2 2 8 8-8 8"/></svg></button>
-  <h2 class="part">On the HUD</h2>
+  <h2 class="part" id="hudPart">On the HUD</h2>
   <div class="state" role="status"><i></i><span id="state">Looking for the HUD</span></div>
   <button class="todo hidden" id="todo"><span><b id="todoN"></b><span id="todoWhat"></span></span><svg width="12" height="20" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m2 2 8 8-8 8"/></svg></button>
   <div class="pages" id="pages" role="group" aria-label="What the HUD shows"></div>
+  <button class="find" data-act="drive"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18a9 9 0 1 1 18 0M12 18l4-6"/></svg>Drive screen on this phone</button>
   <button class="find" data-act="live"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 13h4l3-8 5 14 3-6h5"/></svg>Live readings and tips</button>
   <button class="find" data-act="routes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V13l12-5V3"/><circle cx="17" cy="4" r="2.2" fill="currentColor" stroke="none"/></svg>Routes and settings</button>
   <button class="line" data-act="trips"><div><b>Trips</b><span id="trip"></span></div><span class="grade" id="grade"></span></button>
-  <div class="line"><div><b id="voiceName">Co-driver's voice</b><span id="voiceNote"></span></div><button class="small" data-act="hear">Hear it</button><button class="switch" role="switch" id="voice" aria-labelledby="voiceName" data-act="voice"></button></div>
+  <div class="line" id="voiceLine"><div><b id="voiceName">Co-driver's voice</b><span id="voiceNote"></span></div><button class="small" data-act="hear">Hear it</button><button class="switch" role="switch" id="voice" aria-labelledby="voiceName" data-act="voice"></button></div>
   <button class="line" id="toSetup"><div><b>Setup</b><span id="setupNote"></span></div><svg class="go" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m2 2 8 8-8 8"/></svg></button>
+  <button class="line" data-go="updates"><div><b>Updates</b><span id="upNote"></span></div><svg class="go" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m2 2 8 8-8 8"/></svg></button>
+  <button class="line" data-go="colours"><div><b>Colours</b><span id="lookNote"></span></div><svg class="go" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m2 2 8 8-8 8"/></svg></button>
+</main>
+<main id="updates" hidden>
+  <div class="top"><button class="back" aria-label="Back" data-back><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H5m6-7-7 7 7 7"/></svg></button><h1>Updates</h1></div>
+  <section class="ver"><h2>The HUD</h2><p id="uHud"></p><div class="run hidden" id="uRun"><i></i></div><div class="acts" id="uHudActs"></div></section>
+  <section class="ver"><h2>This app</h2><p id="uApp"></p><div class="acts" id="uAppActs"></div></section>
+  <section class="ver" id="news"></section>
+</main>
+<main id="colours" hidden>
+  <div class="top"><button class="back" aria-label="Back" data-back><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H5m6-7-7 7 7 7"/></svg></button><h1>Colours</h1></div>
+  <div class="looks" id="looks" role="group" aria-label="Colour scheme"></div>
+  <p class="about" style="border:0">For this app. The HUD on the windshield keeps its own colours.</p>
 </main>
 <main id="setup" hidden>
   <div class="top"><button class="back" id="back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H5m6-7-7 7 7 7"/></svg></button><h1>Setup</h1></div>
@@ -76,7 +95,7 @@
   const press = (id) => document.querySelectorAll('[data-page]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.page === id));
   document.querySelectorAll('[data-act]').forEach((b) => { b.onclick = () => act(b.dataset.act); });
 
-  const TICK = '<svg class="tick" viewBox="0 0 28 28" role="img" aria-label="Done"><circle cx="14" cy="14" r="13" fill="currentColor"/><path d="m8 14.5 4 4 8-9" fill="none" stroke="#14202b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  const TICK = '<svg class="tick" viewBox="0 0 28 28" role="img" aria-label="Done"><circle cx="14" cy="14" r="13" fill="currentColor"/><path d="m8 14.5 4 4 8-9" fill="none" stroke="var(--bg)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     OPEN = '<svg class="open" viewBox="0 0 28 28" role="img" aria-label="To do"><circle cx="14" cy="14" r="11.5" fill="none" stroke="currentColor" stroke-width="3"/></svg>',
     INFO = '<svg class="info" viewBox="0 0 28 28" aria-hidden="true"><path d="M3 7h22v13H3zM9 24h10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const help = (title, ...k) => { const d = el('details', {}, el('summary', {}, title), ...k); d.dataset.key = title; return d; }, list = (...a) => el('ol', {}, ...a.map((x) => el('li', {}, x)));
@@ -95,7 +114,7 @@
       { id: 'Google Maps directions', done: s.maps.allowed, now: s.maps.allowed ? 'Your next turn shows on the HUD' : 'Not allowed yet', why: 'Navigate in Google Maps as usual. RallyHUD reads only that notification, and sends it only to the Pi.', acts: [B(s.maps.allowed ? 'Notification access' : 'Allow it', 'maps', !s.maps.allowed)],
         more: [s.maps.allowed ? null : help('If the switch is greyed out', list('Open RallyHUD\'s app settings with the button below.', 'Tap the three dots at the top, then Allow restricted settings.', 'Come back and try again.'), el('button', { class: 'small', onclick: () => act('appinfo') }, 'Open app settings')),
           help('If directions don\'t show', el('pre', {}, s.maps.report), el('button', { class: 'small', onclick: (e) => copy(e, 'copyMaps') }, 'Copy what Google Maps said'))].filter(Boolean) },
-      { id: 'Car screen', info: true, now: '', why: 'Puts RallyHUD\'s page list on the car\'s touchscreen, through Android Auto.',
+      { id: 'Car screen', info: true, now: '', why: 'Optional: RallyHUD on the car\'s touchscreen, through Android Auto. Without Android Auto, put the phone in a holder and use the Drive screen.',
         acts: [], more: [help('How to add it', list('Search the phone\'s Settings for Android Auto and open it.', 'At the bottom, tap Version. Keep tapping the version line until it offers developer settings, and accept.', 'Tap the three dots at the top, then Developer settings, and turn on Unknown sources.', 'In Customize launcher, tick RallyHUD.', 'Disconnect the phone from the car and connect it again.'))] },
     ];
   }
@@ -114,21 +133,55 @@
   window.show = function (s) {
     document.body.classList.toggle('up', s.up && !s.quiet);
     $('state').textContent = s.up && s.quiet ? 'Bluetooth is connected, but the HUD isn\'t answering. Trying again.' : s.up ? 'Connected over ' + s.over : !s.bt.allowed ? 'Bluetooth isn\'t allowed yet' : 'Looking for the HUD. It connects by itself when the car is on.';
-    press(s.up ? s.page : '');
+    press(s.up ? s.page : ''); $('pages').classList.toggle('hidden', !!s.plain); $('voiceLine').classList.toggle('hidden', !!s.plain); $('hudPart').textContent = s.plain ? 'The HUD' : 'On the HUD';
     const left = steps(s).filter((x) => !x.info && !x.done);
     $('todo').classList.toggle('hidden', !left.length); $('todoN').textContent = left.length === 1 ? 'One thing left to set up' : left.length + ' things left to set up'; $('todoWhat').textContent = left.map((x) => x.id).join(', ');
     $('setupNote').textContent = left.length ? 'Connection, location and directions' : 'Everything is on';
-    const t = s.trip; $('grade').textContent = t && t.grade || ''; $('trip').textContent = t ? 'Last one: ' + t.km + ' km, ' + t.time + (t.alerts && t.alerts.length ? '. ' + t.alerts[0] : '') : 'Every drive is recorded and graded here';
-    $('voice').setAttribute('aria-checked', s.voice); $('voiceNote').textContent = s.voice ? 'Plays through the car' : 'Off in this app';
+    const t = s.trip; $('grade').textContent = t && t.grade || ''; const bh = s.behind || {}, owed = [bh.trips ? bh.trips + (bh.trips === 1 ? ' trip' : ' trips') : '', bh.seconds > 60 ? Math.round(bh.seconds / 60) + ' min of your route' : ''].filter(Boolean).join(' and ');
+    $('trip').textContent = owed ? 'Still to sync: ' + owed + (s.up ? '' : ', at the next connection') : t ? 'Last one: ' + t.km + ' km, ' + t.time + (t.alerts && t.alerts.length ? '. ' + t.alerts[0] : '') : 'Every drive is recorded and graded here';
+    $('voice').setAttribute('aria-checked', s.voice); $('voiceNote').textContent = s.voice ? 'Through the car, or this phone\'s speaker' : 'Off in this app';
     const g = s.garage || {}, need = (g.items || []).filter((x) => x.level !== 'ok'), nx = (g.items || [])[0];
     $('car').textContent = g.set ? g.name : 'RallyHUD'; $('km').textContent = g.set && g.km >= 0 ? g.km.toLocaleString('en-CA').replace(/,/g, '\u00a0') + ' km' : '';
     $('garage').className = 'garage' + (g.over ? ' over' : g.soon ? ' soon' : '');
     $('gName').textContent = !g.set ? 'Set up your garage' : need.length === 1 ? need[0].name : need.length ? need.length + ' things need doing' : 'Garage';
     $('gNote').textContent = !g.set ? 'Maintenance, checklists and what to get for your WRX' : need.length === 1 ? need[0].text : need.length ? need.map((x) => x.name).join(', ') : nx ? 'Next: ' + nx.name + '. ' + nx.text : 'Checklists, service history and what to get';
-    drawSteps(s);
-    $('about').textContent = 'App ' + s.app + (s.hud ? ', HUD ' + s.hud : '') + '. ' + (s.newer ? 'App ' + s.newer + ' is available on the Pi: open http://carhud.local/phone in your browser.' : s.older ? 'The HUD is older than this app: run carhud update on the Pi.' : '');
+    drawSteps(s); drawUpdates(s); drawLooks(s.looks);
+    $('about').textContent = 'App ' + s.app + (s.hud ? ', HUD ' + s.hud : '') + '. ' + (s.newer ? 'App ' + s.newer + ' is out: see Updates.' : s.older ? 'The HUD is older than this app: see Updates.' : '');
   };
-  const go = () => { const setup = location.hash === '#setup'; $('home').hidden = setup; $('setup').hidden = !setup; scrollTo(0, 0); };
+  /* ---------- updates: nothing here starts by itself ---------- */
+  const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+  let upKey = '';
+  function drawUpdates(s) {
+    const u = s.update || {}, p = u.pi || {}, st = p.state, hudOut = u.hud && s.hud && newer(u.hud, s.hud), appOut = u.app && newer(u.app, s.app), run = u.busy;
+    $('upNote').textContent = run ? 'Updating the HUD' : hudOut || appOut ? 'New: ' + [hudOut ? 'HUD ' + u.hud : '', appOut ? 'app ' + u.app : ''].filter(Boolean).join(', ') : s.older || s.newer ? 'The HUD and the app don\'t match' : 'HUD ' + (s.hud || 'not seen yet') + ', app ' + s.app;
+    const key = JSON.stringify([u, s.hud, s.app, s.up, s.over]); if (key === upKey) return; upKey = key;
+    const B = (t, n, first) => el('button', { class: first ? 'primary' : '', onclick: () => act(n) }, t), check = (first) => { const b = B(u.checking ? 'Looking...' : 'Check for updates', 'checkUpdate', first); b.disabled = !!u.checking; return b; };
+    const say = $('uHud'), line = (t, c) => el('span', { class: c || '', style: 'display:block;margin-top:6px' }, t);
+    say.replaceChildren('Version ' + (s.hud || 'unknown until it connects') + (u.hud ? hudOut ? ', and ' + u.hud + ' is out.' : ', the newest.' : '.')); const acts = [];
+    if (run) say.append(line(st === 'fetching' ? 'The Pi is downloading through this phone. Keep the phone near it and the car\'s power on. A few minutes, usually.' : 'Installing. The HUD goes dark for a moment and the connection drops: that\'s part of it. Keep the car\'s power on.'));
+    else {
+      if (u.error) say.append(line(u.error, 'bad')); else if (st === 'failed') say.append(line(p.text, 'bad')); else if (st === 'done' && !hudOut) say.append(line(p.text || 'The last update went well.', 'good'));
+      if (st === 'old') say.append(line('This HUD can\'t be updated from the phone yet. Run carhud update on the Pi one last time.')); else if (st && !p.ready) say.append(line('Run carhud update on the Pi once more. That sets this up, and asks for your password one last time.'));
+      if (hudOut || st === 'failed') { if (st && st !== 'old' && p.ready) { if (s.up && s.over === 'Bluetooth') acts.push(B('Update the HUD', 'startUpdate', true)); else say.append(line('Connect over Bluetooth to update it.')); } else if (!s.up) say.append(line('Connect to the HUD to update it.')); }
+      const again = p.reboot && s.up; acts.push(check(!acts.length && !appOut && !again)); if (again) { say.append(line('Restart the Pi once to finish.')); acts.unshift(B('Restart the Pi', 'reboot', true)); }
+    }
+    $('uRun').classList.toggle('hidden', !run); $('uHudActs').replaceChildren(...acts);
+    $('uApp').textContent = 'Version ' + s.app + (u.app ? appOut ? ', and ' + u.app + ' is out. It downloads in your browser; open it from there to install it over this one. Everything stays.' : ', the newest.' : '.'); $('uAppActs').replaceChildren(...(appOut ? [B('Get app ' + u.app, 'getApp', !acts.length || run)] : []));
+    const parts = (u.news || '').split(/^## /m).slice(1).map((x) => { const n = x.indexOf('\n'), v = /(\d+\.\d+(\.\d+)?)/.exec(x.slice(0, n)); return { t: x.slice(0, n), v: v && v[1], l: x.slice(n).split(/^- /m).slice(1).map((y) => y.replace(/\s+/g, ' ').replace(/[*`]/g, '').trim()) }; }).filter((x) => x.v && s.hud && newer(x.v, s.hud)).slice(0, 4);
+    $('news').replaceChildren(...(parts.length ? [el('h2', {}, 'What\'s new'), ...parts.flatMap((x) => [el('h3', {}, x.t), el('ul', {}, ...x.l.map((y) => el('li', {}, y)))])] : []));
+  }
+
+  /* ---------- colours ---------- */
+  const LOOKS = [['night', 'Night', 'The HUD\'s own dark blue and yellow', '#14202b', '#ffd21f'], ['rally', 'Rally blue', 'World Rally blue and bright yellow', '#0a1f5c', '#ffe600'], ['carbon', 'Carbon', 'Black and orange', '#141414', '#ff8a1f'], ['forest', 'Forest stage', 'Deep green and lime', '#14231c', '#c9e85c'], ['snow', 'Snow', 'Light, for bright days', '#f4f6f8', '#ffd21f']];
+  let look = '';
+  function drawLooks(id) {
+    if (!id || id === look) return; look = id; document.documentElement.dataset.look = id; $('lookNote').textContent = (LOOKS.find((l) => l[0] === id) || LOOKS[0])[1];
+    $('looks').replaceChildren(...LOOKS.map(([k, n, t, a, b]) => { const e = el('button', { 'aria-pressed': String(k === id), onclick: () => { act('look', k); drawLooks(k); } }, el('i', { 'aria-hidden': 'true' }, el('b', { style: 'background:' + a }), el('b', { style: 'background:' + b })), el('div', {}, n, el('span', {}, t))); return e; }));
+  }
+
+  const VIEWS = ['home', 'setup', 'updates', 'colours'];
+  const go = () => { const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home'; VIEWS.forEach((x) => { $(x).hidden = x !== v; }); act('updates', v === 'updates' ? '1' : ''); scrollTo(0, 0); };
+  document.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => { location.hash = b.dataset.go; }; }); document.querySelectorAll('[data-back]').forEach((b) => { b.onclick = () => history.back(); });
   $('todo').onclick = $('toSetup').onclick = () => { location.hash = 'setup'; }; $('back').onclick = () => history.back(); window.addEventListener('hashchange', go); go();
   act('ready');
 })();

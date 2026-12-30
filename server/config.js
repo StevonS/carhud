@@ -29,6 +29,7 @@ const DEFAULTS = {
     FUEL_CITY: '12.7',         // the car's official rating in L/100 km, for the fuel grade (2024 WRX with the CVT)
     FUEL_HIGHWAY: '9.4',
     BOOST_MAX: '0.83',         // the stock car's highest boost in bar (Subaru: 12.0 psi); 0: don't compare
+    PHONE_UPDATES: '1',        // the app's Update button (install.sh and system/carhud-apply)
     OBD_ENABLE: '1',
     OBD_DEVICE: 'auto',
     OBD_BAUD: 'auto',

@@ -12,6 +12,11 @@ answer; status 1 is one co-driver call (as it is, not zipped) on a line that sta
 Flag 0x0800 is a sign of life, sent straight back. Flags 0x4000 / 0x2000 / 0x1000 open, fill and close a plain connection to the HUD's web server, for the phone page
 inside the app. These come from 127.0.0.2, so the server treats them like any phone on the Wi-Fi, not like the Pi itself.
 
+The other way round, for updates: a program on the Pi can reach the internet through the phone. PROXY is an ordinary web
+proxy on the Pi itself that takes connections to INTERNET only (the phone checks that too). Those have the top bit of the
+id set; the phone answers OPEN with OPEN once it's connected, or with CLOSE. They're https from end to end: the phone
+carries the bytes and can't change them.
+
     python3 bt_link.py --tcp 9000 --port 8078      the same over TCP, for tests
 """
 import gzip
@@ -32,8 +37,10 @@ MORE, OPEN, DATA, CLOSE, PING = 0x8000, 0x4000, 0x2000, 0x1000, 0x0800
 QUIET = 30      # seconds without a sign of life from an app that sends them
 STUCK = 20      # seconds a write may wait
 PIECE = 8192
+PROXY = 8079
+INTERNET = ('github.com:443',)
 LIMIT = 20_000_000
-ALLOWED = re.compile(r'^(GET|POST) /api/(rally(/page|/timer/reset|/say|/calls)?(\?ulaw=1)?|setting|live|trips/report|trips(/(get|csv|gpx|care|rename|delete|end|baseline|clock))?(\?[\w=&.-]*)?|phone/(gps|roads|gmaps|report))$')
+ALLOWED = re.compile(r'^(GET|POST) /api/(rally(/page|/timer/reset|/say|/calls)?(\?ulaw=1)?|setting|live|trips/report|trips(/(get|csv|gpx|care|rename|delete|end|baseline|clock))?(\?[\w=&.-]*)?|drive|phone/(gps|track|roads|gmaps|report|update))$')
 RECORD = '''<?xml version="1.0" encoding="UTF-8" ?>
 <record>
   <attribute id="0x0001"><sequence><uuid value="%s"/></sequence></attribute>
@@ -69,6 +76,7 @@ class Link:
         self.pinged = False
         self.streams = []
         self.pipes = {}
+        self.outs = 0
         threading.Thread(target=self.read, daemon=True).start()
         threading.Thread(target=self.watch, daemon=True).start()
 
@@ -168,6 +176,10 @@ class Link:
     # ---------- the phone page's connections ----------
     def pipe(self, rid, flags, data):
         if flags & OPEN:
+            if rid & 0x80000000:            # our own, and the phone got through
+                if rid in self.pipes:
+                    self.pipes[rid].put(b'')
+                return None
             if len(self.pipes) >= 40:
                 return self.send(rid, CLOSE, b'')
             q = self.pipes[rid] = queue.Queue()
@@ -221,6 +233,31 @@ class Link:
             pass
         q.put(None)
 
+    # ---------- the Pi's way out, through the phone ----------
+    def out(self, s, where):
+        """joins a connection on the Pi to `where` on the internet; false if the phone can't"""
+        with self.ending:
+            if self.dead:
+                return False
+            self.outs += 1
+            rid = 0x80000000 | self.outs
+            q = self.pipes[rid] = queue.Queue()
+        try:
+            self.send(rid, OPEN, where.encode())
+            if q.get(timeout=25) != b'':
+                return False
+            s.sendall(b'HTTP/1.1 200 OK\r\n\r\n')
+            threading.Thread(target=self.back, args=(rid, s, q), daemon=True).start()
+            while True:
+                b = q.get()
+                if b is None:
+                    return True
+                s.sendall(b)
+        except (OSError, queue.Empty):
+            return False
+        finally:
+            self.pipes.pop(rid, None)
+
     def answer(self, rid, packed):
         c = None
         try:
@@ -259,9 +296,50 @@ class Link:
         return b
 
 
+class Proxy:
+    """link: gives the Link to use, or None"""
+    def __init__(self, link, port=PROXY):
+        self.link = link
+        self.srv = socket.create_server(('127.0.0.1', port))
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def run(self):
+        while True:
+            s, _ = self.srv.accept()
+            threading.Thread(target=self.visit, args=(s,), daemon=True).start()
+
+    def visit(self, s):
+        try:
+            s.settimeout(10)
+            head = b''
+            while b'\r\n\r\n' not in head and len(head) < 8000:
+                b = s.recv(2000)
+                if not b:
+                    return
+                head += b
+            m = re.match(rb'CONNECT ([\w.-]+:\d+) HTTP/1', head)
+            s.settimeout(None)
+            link = self.link()
+            if not m or m.group(1).decode() not in INTERNET:
+                s.sendall(b'HTTP/1.1 403 Not here\r\n\r\n')
+            elif not link or not link.out(s, m.group(1).decode()):
+                s.sendall(b'HTTP/1.1 502 No phone\r\n\r\n')
+        except OSError:
+            pass
+        finally:
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            s.close()
+
+
 if __name__ == '__main__':
     a = sys.argv
+    last = []
+    if '--proxy' in a:
+        Proxy(lambda: last[0] if last and not last[0].dead else None, int(a[a.index('--proxy') + 1]))
     srv = socket.create_server(('127.0.0.1', int(a[a.index('--tcp') + 1])))
     while True:
         s, _ = srv.accept()
-        Link(s.detach(), int(a[a.index('--port') + 1]))
+        last[:] = [Link(s.detach(), int(a[a.index('--port') + 1]))]

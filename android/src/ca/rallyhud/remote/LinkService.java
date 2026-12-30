@@ -59,8 +59,10 @@ public class LinkService extends Service {
         else if (now > until) { stopSelf(); return; }
         String s = text(); if (!s.equals(said)) ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(2, note(said = s));
         trip.look();
-        // driving: the trip so far, and one older trip a minute. It shares the line with the directions
-        if (Hud.get(LinkService.this).overBluetooth() && android.os.SystemClock.elapsedRealtime() - copied > 60000) { copied = android.os.SystemClock.elapsedRealtime(); Hud.get(LinkService.this).syncTrips(1); }
+        // driving: the trip so far, and one older trip a minute, because it shares the line with the directions. Standing still, with
+        // something left from a drive on which the line dropped: at full speed, since the power may go any moment
+        Hud h = Hud.get(LinkService.this); if (!h.overBluetooth()) copied = 0;
+        else { boolean still = now - LocationService.rolled > 15000, catchUp = still && h.behind(); if (now - copied > (catchUp ? 4000 : 60000)) { copied = now; h.syncTrips(catchUp ? 3 : 1); } }
         ui.postDelayed(this, 5000);
     } };
     @Override public void onDestroy() { running = false; ui.removeCallbacks(look); if (awake != null) awake.release(); super.onDestroy(); }

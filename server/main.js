@@ -23,6 +23,7 @@ const { haversine } = require('./phone/nav');
 const { Saved } = require('./saved');
 const { Trips } = require('./trips');
 const { Live } = require('./live');
+const { Update } = require('./update');
 const { Elm327 } = require('./obd/elm327');
 const { Derive } = require('./obd/derive');
 const https = require('https');
@@ -62,7 +63,7 @@ let VERSION = '?';
 try { VERSION = fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim(); } catch (e) { /* none */ }
 // the Android app that goes with this version, so an older one on the phone can say so
 let APP_VERSION = '';
-try { APP_VERSION = /versionName="([\d.]+)"/.exec(fs.readFileSync(path.join(ROOT, 'android', 'AndroidManifest.xml'), 'utf8'))[1]; } catch (e) { /* none */ }
+try { APP_VERSION = fs.readFileSync(path.join(ROOT, 'web', 'phone', 'app-version.txt'), 'utf8').trim(); } catch (e) { /* none */ }
 const BUILD = VERSION + '-' + gitHead(ROOT) + '-' + Date.now().toString(36);    // displays reload when this changes
 
 /* ---------- persistent state ---------- */
@@ -175,6 +176,9 @@ function toDisplays(m, always) {
         c.lastFrame = now; c.frames++; c.bytes += s.length; c.send(s);
     });
 }
+const update = new Update(ROOT, log);
+/** how fast the car goes, from whatever knows */
+const movingAt = () => Math.max(obd.state === 'live' && obdHud.speed || 0, phone.gpsFresh() && phone.gps.speed || 0);
 rally.on('log', log);
 rally.on('state', () => broadcastState());
 rally.on('settings', (s) => broadcast(Object.assign({ t: 'settings' }, s)));
@@ -492,6 +496,21 @@ const routes = {
     'GET /api/trips/care': tripApi(async (req, res) => { await trips.ready; json(res, 200, trips.care()); }),
     'POST /api/trips/baseline': tripApi(async (req, res) => { trips.baseline(); log('info', 'trips: a new normal starts here'); json(res, 200, {}); }),
     'POST /api/trips/clock': tripApi(async (req, res) => { const b = await body(req); trips.clock(b.time); json(res, 200, {}); }),
+    /* where the phone was while the line was down: into the trips' gaps */
+    'POST /api/phone/track': tripApi(async (req, res) => { const b = await body(req); await trips.ready; if (b.now) trips.clock(b.now); const r = await trips.fill(b.fixes); if (r.filled) log('info', 'trips: ' + r.filled + ' missing seconds of the way filled in'); json(res, 200, r); }),
+    /* the phone's Drive screen: one small answer, once a second */
+    'GET /api/drive': (req, res) => {
+        const f = rally.frame(rally._where(Date.now(), rally.values.speed || 0)), l = liveNow(), tip = l.tips.find((t) => t.level === 'act' || t.level === 'watch' || t.level === 'cold');
+        packed(req, res, { page: f.page, pages: PAGES, demo: state.source === 'demo', speed: f.speed, rpm: f.rpm, redline: f.redline, boost: f.boost, coolant: f.coolant, oil: f.oil, car: l.car, turn: f.turn || null, left: f.left === undefined ? null : f.left, eta: f.eta || null, etaText: f.etaText || '', offRoute: !!f.offRoute, notes: rally.ahead(3), tip: tip || null, trip: l.trip });
+    },
+    /* updates from the app: over Bluetooth only (bt_link.py asks from this machine itself) */
+    'GET /api/phone/update': (req, res) => json(res, 200, Object.assign(update.state(), { version: VERSION, moving: movingAt() > 3 })),
+    'POST /api/phone/update': async (req, res) => {
+        if (!isLocal(req) && !cfg.on('ALLOW_LAN_SYSTEM')) return json(res, 403, { error: 'Connect over Bluetooth to update the HUD.' });
+        const b = await body(req); if (movingAt() > 3) return json(res, 200, { error: 'Park first: the HUD goes dark for a moment.' });
+        if (b.action === 'reboot') { update.reboot(); return json(res, 200, {}); }
+        try { json(res, 200, await update.start(b.time, b.via)); } catch (e) { json(res, 200, { error: e.message }); }
+    },
     /* saved routes */
     'GET /api/routes': (req, res) => json(res, 200, savedRoutes.list()),
     'POST /api/routes/save': async (req, res) => { const b = await body(req); try { json(res, 200, savedRoutes.save(b.name, b.route || phone.nav.route)); } catch (e) { json(res, 400, { error: e.message }); } },
@@ -508,7 +527,7 @@ const routes = {
     },
     'POST /api/obd/reconnect': (req, res) => { obd.reconnect(); json(res, 200, { ok: true }); },
     'GET /api/phone/report': async (req, res) => json(res, 200, { text: await report.text(VERSION, !!phone.bt.app, obd.state + (obd.detail ? ' (' + obd.detail + ')' : '') + (obd.info.volts ? ', ' + obd.info.volts + ' V' : '')) }),
-    'GET /api/phone/link': (req, res) => { const v = obd.state === 'live' && obdHud.speed || phone.gpsFresh() && phone.gps.speed || 0; json(res, 200, { app: !!phone.bt.app, moving: v > 3 }); },
+    'GET /api/phone/link': (req, res) => json(res, 200, { app: !!phone.bt.app, moving: movingAt() > 3 }),
     'GET /api/phone': (req, res) => json(res, 200, Object.assign(phone.state(), { route: routeMsg().route, config: phoneConfig() })),
     'POST /api/phone/discoverable': async (req, res) => {
         const b = await body(req);

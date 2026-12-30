@@ -144,6 +144,15 @@ ln -sf "$DIR/system/carhud-update" /usr/local/bin/carhud-update
 ln -sf "$DIR/system/carhud-wifi" /usr/local/bin/carhud-wifi
 ln -sf "$DIR/system/carhud-audio" /usr/local/bin/carhud-audio
 ln -sf "$DIR/system/carhud-lcd" /usr/local/bin/carhud-lcd
+# updates from the app: a copy that only root can change, and the HUD may run that one thing without a password
+RULE=/etc/sudoers.d/carhud-phone-update
+if [ "$(conf_get PHONE_UPDATES)" != 0 ]; then
+    sed -e "s#@USER@#$USER_NAME#" -e "s#@DIR@#$DIR#" "$DIR/system/carhud-apply" > "$STATE/carhud-apply.new"
+    install -o root -g root -m 755 "$STATE/carhud-apply.new" /usr/local/sbin/carhud-apply; rm -f "$STATE/carhud-apply.new"
+    echo "$USER_NAME ALL=(root) NOPASSWD: /usr/local/sbin/carhud-apply" > "$STATE/sudoers.new"; chmod 440 "$STATE/sudoers.new"
+    if visudo -cqf "$STATE/sudoers.new"; then install -o root -g root -m 440 "$STATE/sudoers.new" "$RULE"; echo "updates from the phone app: allowed"; else echo "WARNING: updates from the phone app are not set up (visudo)"; fi
+    rm -f "$STATE/sudoers.new"
+else rm -f "$RULE" /usr/local/sbin/carhud-apply; echo "updates from the phone app: off (PHONE_UPDATES=0)"; fi
 # a header-pin LCD that's set up needs ffmpeg to get its picture (carhud lcd setup installs it too)
 if grep -qE '^LCD_MODEL=.+' /etc/carhud.conf 2>/dev/null && ! command -v ffmpeg >/dev/null; then
     apt-get install -y --no-install-recommends ffmpeg || echo "WARNING: no ffmpeg: the 3.5\" LCD stays blank (sudo apt install ffmpeg)"
@@ -181,11 +190,13 @@ step "8/9  Phone link: Bluetooth, Wi-Fi hotspot, certificate"
 PHONE_NAME=$(conf_get PHONE_NAME); PHONE_NAME=${PHONE_NAME:-CarHUD}
 # Bluetooth: a car audio device named CarHUD that stays on
 if [ -f /etc/bluetooth/main.conf ]; then
+    BT_WAS=$(sha1sum < /etc/bluetooth/main.conf)
     python3 "$DIR/tools/bt_mainconf.py" /etc/bluetooth/main.conf "$PHONE_NAME"
+    [ "$BT_WAS" = "$(sha1sum < /etc/bluetooth/main.conf)" ] || BT_WAS=
 fi
 rfkill unblock bluetooth 2>/dev/null || true
 systemctl enable bluetooth >/dev/null 2>&1 || true
-systemctl restart bluetooth || echo "WARNING: bluetooth service did not start"
+if [ -z "${BT_WAS:-}" ] || ! systemctl is-active --quiet bluetooth; then systemctl restart bluetooth || echo "WARNING: bluetooth service did not start"; fi
 
 # phone music: bluez-alsa takes the phone's audio and plays it on PHONE_AUDIO_DEVICE
 BA=$(command -v bluealsad || command -v bluealsa || true)

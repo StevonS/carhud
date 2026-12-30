@@ -32,10 +32,9 @@ import org.json.JSONObject;
  * HUD's other pages and work without the Pi; this keeps that page told and does what's tapped there.
  */
 public class MainActivity extends Activity {
-    static final int NIGHT = 0xFF14202B;
     private WebView web;
     private int ticks;
-    private boolean ready, wasUp, reached, missed;
+    private boolean ready, wasUp, reached, missed, updates;
     private final Handler ui = new Handler();
     private final Runnable tick = new Runnable() { @Override public void run() { tell(); ui.postDelayed(this, 1500); } };
     private Hud hud() { return Hud.get(this); }
@@ -50,13 +49,18 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
             @SuppressWarnings("deprecation") @Override public boolean shouldOverrideUrlLoading(WebView v, String u) { return true; }
         });
-        web.loadUrl("file:///android_asset/home.html");
+        web.loadUrl(Look.page(this, "home"));
     }
     /** full screen in the app's colour, clear of the status bar, the camera and the keyboard */
     static void dress(Activity a, WebView w) {
-        w.setBackgroundColor(NIGHT); w.setOverScrollMode(View.OVER_SCROLL_NEVER); a.getWindow().setStatusBarColor(NIGHT); a.getWindow().setNavigationBarColor(NIGHT); a.getWindow().getDecorView().setBackgroundColor(NIGHT);
+        w.setOverScrollMode(View.OVER_SCROLL_NEVER); paint(a, w);
         a.setContentView(w, new ViewGroup.LayoutParams(-1, -1));
         w.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() { @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets i) { ((View) v.getParent()).setPadding(i.getSystemWindowInsetLeft(), i.getSystemWindowInsetTop(), i.getSystemWindowInsetRight(), i.getSystemWindowInsetBottom()); return i; } });
+    }
+    /** the app's colour around the page; dark symbols in the bars on a light one (0x2010: LIGHT_STATUS_BAR, LIGHT_NAVIGATION_BAR) */
+    private static void paint(Activity a, WebView w) {
+        int b = Look.back(a); w.setBackgroundColor(b); a.getWindow().setStatusBarColor(b); a.getWindow().setNavigationBarColor(b); View d = a.getWindow().getDecorView(); d.setBackgroundColor(b);
+        d.setSystemUiVisibility(Look.light(a) ? 0x2010 : 0);
     }
     /** what the page's buttons do. Called on another thread */
     private final class Taps {
@@ -69,6 +73,13 @@ public class MainActivity extends Activity {
         else if ("hear".equals(what)) go(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.hearVoice(o); } });
         else if ("voice".equals(what)) hud().voice.set(!hud().voice.on());
         else if ("routes".equals(what)) startActivity(new Intent(this, PageActivity.class));
+        else if ("drive".equals(what)) startActivity(new Intent(this, DriveActivity.class));
+        else if ("look".equals(what)) { Look.set(this, value); paint(this, web); }
+        else if ("checkUpdate".equals(what)) { hud().updater.check(); hud().updater.look(); }
+        else if ("startUpdate".equals(what)) hud().updater.act("start");
+        else if ("reboot".equals(what)) hud().updater.act("reboot");
+        else if ("getApp".equals(what)) open(new Intent(Intent.ACTION_VIEW, Uri.parse(hud().updater.apk())));
+        else if ("updates".equals(what)) updates = value.length() > 0;
         else if ("live".equals(what)) startActivity(new Intent(this, LiveActivity.class));
         else if ("garage".equals(what)) startActivity(new Intent(this, GarageActivity.class));
         else if ("trips".equals(what)) startActivity(new Intent(this, TripsActivity.class));
@@ -105,14 +116,15 @@ public class MainActivity extends Activity {
     private boolean mayLocate() { return checkSelfPermission("android.permission.ACCESS_FINE_LOCATION") == PackageManager.PERMISSION_GRANTED; }
     private boolean silent() { Tunnel t = hud().client.tunnel; return t != null && t.silent() > 8; }
     private void tell() {
-        if (!ready) return;
+        if (!ready) return; if (updates) hud().updater.look();
         Hud h = hud(); boolean bt = h.overBluetooth(), up = bt || reached; String hv = h.client.hudVersion, av = h.client.appVersion;
         if (bt != wasUp) { wasUp = bt; missed = false; look(); }
         else if (missed && ++ticks % 4 == 0) look();                   // is it answering again?
         try {
             JSONObject trip = null; try { trip = new JSONObject(getSharedPreferences("rallyhud", 0).getString("tripDone", "")); } catch (JSONException e) { /* none yet */ }
-            JSONObject s = new JSONObject().put("up", up).put("quiet", bt && (missed || silent())).put("over", bt ? "Bluetooth" : "Wi-Fi").put("page", h.client.page).put("app", mine()).put("hud", hv)
+            JSONObject s = new JSONObject().put("up", up).put("plain", h.client.plain).put("quiet", bt && (missed || silent())).put("over", bt ? "Bluetooth" : "Wi-Fi").put("page", h.client.page).put("app", mine()).put("hud", hv)
                 .put("newer", HudClient.newer(av, mine()) ? av : "").put("older", av.length() > 0 && HudClient.newer(mine(), av)).put("voice", h.voice.on()).put("battery", unlimited()).put("trip", trip == null ? JSONObject.NULL : trip).put("garage", h.garage.summary(h.trips.drives(), new java.util.Date()))
+                .put("update", h.updater.json()).put("looks", Look.id(this)).put("behind", new JSONObject().put("trips", h.trips.left()).put("seconds", h.fixes.size()))
                 .put("bt", new JSONObject().put("allowed", h.bluetooth.allowed()).put("up", bt).put("paired", getSharedPreferences("rallyhud", 0).getString("hud", "").length() > 0).put("state", h.bluetooth.state).put("history", h.bluetooth.history()))
                 .put("location", new JSONObject().put("wanted", LocationService.wanted(this)).put("allowed", mayLocate()).put("status", LocationService.status))
                 .put("maps", new JSONObject().put("allowed", mapsAllowed()).put("report", mapsReport()));

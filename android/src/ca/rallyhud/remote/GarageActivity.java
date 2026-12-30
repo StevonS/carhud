@@ -38,7 +38,7 @@ public class GarageActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return outside(r.getUrl()); }
             @SuppressWarnings("deprecation") @Override public boolean shouldOverrideUrlLoading(WebView v, String u) { return outside(Uri.parse(u)); }
         });
-        web.loadUrl("file:///android_asset/garage.html");
+        web.loadUrl(Look.page(this, "garage"));
     }
     /** links go to the browser: this page can change the records */
     private boolean outside(Uri u) { if ("https".equals(u.getScheme())) try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (ActivityNotFoundException e) { say("No browser found."); }

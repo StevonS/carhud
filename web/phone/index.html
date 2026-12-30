@@ -11,6 +11,7 @@
 <link rel="manifest" href="/phone/manifest.json">
 <link rel="apple-touch-icon" href="/phone/icon-180.png">
 <title>RallyHUD</title>
+<script>document.documentElement.dataset.look = (/[?&]look=([a-z]+)/.exec(location.search) || [0, 'night'])[1];</script>
 <link rel="stylesheet" href="/css/carhud.css">
 <link rel="stylesheet" href="/css/app.css">
 <style>
@@ -366,7 +367,7 @@
     $('#navIdle').classList.toggle('hidden', !!active);
     if (!active) return;
     const c = $('#arrow').getContext('2d'); c.clearRect(0, 0, 152, 152);
-    NavIcon.draw(c, 0, 0, 152, nav.arrived ? { type: 'arrive' } : nav.next, '#ffd21f');
+    NavIcon.draw(c, 0, 0, 152, nav.arrived ? { type: 'arrive' } : nav.next, getComputedStyle(document.documentElement).getPropertyValue('--mark').trim().replace(/^var.*/, '#ffd21f'));
     $('#tDist').textContent = nav.arrived ? 'Arrived' : nav.next ? NavIcon.dist(nav.next.distance) : '';
     $('#tText').textContent = nav.next && !nav.arrived ? nav.next.text || NavIcon.text(nav.next) : nav.dest || '';
     $('#tLeft').textContent = nav.left !== undefined ? NavIcon.dist(nav.left) + ' left' + (nav.eta ? ' · arrive ' + new Date(nav.eta).toTimeString().slice(0, 5) : '') : '';

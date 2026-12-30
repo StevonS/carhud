@@ -23,6 +23,11 @@ public class Tunnel {
     private static final class Msg { int status; byte[] data; }
     private static final class Wait { final ByteArrayOutputStream parts = new ByteArrayOutputStream(); final LinkedBlockingQueue<Msg> got = new LinkedBlockingQueue<Msg>(); }
 
+    /** how the phone gets onto the internet, for a Pi that wants to update itself. It only ever reaches GitHub, over https */
+    public interface Dialer { java.net.Socket dial(String host, int port) throws IOException; }
+    public static volatile Dialer internet;
+    static String REACH = "github.com:443";
+
     private final DataInputStream in;
     private final OutputStream out;
     private final Closeable socket;
@@ -64,6 +69,7 @@ public class Tunnel {
         try {
             while (alive) {
                 int id = in.readInt(), f = in.readUnsignedShort(), n = in.readUnsignedShort(); byte[] b = new byte[n]; in.readFully(b); heard = System.nanoTime();
+                if ((f & OPEN) != 0) { if (id < 0) way(id, new String(b, "US-ASCII")); continue; }
                 if ((f & (DATA | CLOSE)) != 0) { synchronized (pipes) { LinkedBlockingQueue<byte[]> q = pipes.get(id); if (q != null) q.add((f & DATA) != 0 ? b : NOTHING); } continue; }
                 Wait w; synchronized (waits) { w = waits.get(id); }
                 if (w == null) continue;                                    // an answer nobody waits for any more
@@ -94,7 +100,21 @@ public class Tunnel {
     public void pipe(final InputStream from, final OutputStream to, final Closeable end) throws IOException {
         final LinkedBlockingQueue<byte[]> q = new LinkedBlockingQueue<byte[]>(); final int id; synchronized (waits) { id = ++ids; }
         synchronized (pipes) { if (!alive) throw new IOException("Bluetooth closed"); pipes.put(id, q); }
-        frame(id, OPEN, NOTHING, 0, 0);
+        frame(id, OPEN, NOTHING, 0, 0); carry(id, q, from, to, end);
+    }
+    /** the Pi asks for a connection to the internet: the bytes go through, and nothing here looks at them */
+    private void way(final int id, final String where) {
+        final LinkedBlockingQueue<byte[]> q = new LinkedBlockingQueue<byte[]>(); synchronized (pipes) { if (!alive || pipes.size() > 20) return; pipes.put(id, q); }
+        Thread t = new Thread("way out") { @Override public void run() {
+            java.net.Socket s = null; Dialer d = internet;
+            try {
+                if (d == null || !where.equals(REACH)) throw new IOException("not allowed");
+                s = d.dial(where.substring(0, where.indexOf(':')), Integer.parseInt(where.substring(where.indexOf(':') + 1))); frame(id, OPEN, NOTHING, 0, 0); carry(id, q, s.getInputStream(), s.getOutputStream(), s);
+            } catch (IOException e) { synchronized (pipes) { pipes.remove(id); } try { frame(id, CLOSE, NOTHING, 0, 0); } catch (IOException x) { /* gone */ } }
+            if (s != null) try { s.close(); } catch (IOException e) { /* closed */ }
+        } }; t.setDaemon(true); t.start();
+    }
+    private void carry(int id, final LinkedBlockingQueue<byte[]> q, final InputStream from, final OutputStream to, final Closeable end) throws IOException {
         Thread t = new Thread("page") { @Override public void run() {
             try { while (true) { byte[] b = q.take(); if (b.length == 0) break; to.write(b); to.flush(); } } catch (IOException e) { /* the page went */ } catch (InterruptedException e) { /* same */ }
             try { end.close(); } catch (IOException e) { /* closed */ }

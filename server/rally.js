@@ -216,6 +216,11 @@ class Rally extends EventEmitter {
 
     /** Google Maps' directions or a route of our own? Whichever was started last */
     google() { return this.gmaps.active() && (!this.phone.nav.route || this.gmaps.began > (this.routeAt || 0)); }
+    /** the next notes in words, for the phone's Drive screen: [{ at: metres from here, dir: -1|1|0, grade, text }] */
+    ahead(n) {
+        const at = this._where(Date.now(), this.values.speed || 0); if (at === null || !this.road) return [];
+        return this.road.notes.filter((x) => x.at > at - 5).slice(0, n).map((x) => ({ at: Math.max(0, Math.round((x.at - at) * (this.road.k || 1))), dir: x.dir, grade: x.grade, hairpin: !!x.hairpin, junction: !!x.junction, mods: x.mods || [] }));
+    }
     frame(at) {
         const v = this.values, r = (x, d) => (typeof x === 'number' && isFinite(x) ? Math.round(x * 10 ** d) / 10 ** d : null), T = this.trip;
         const f = { t: 'rally', page: this.set.page, gearbox: this.set.gearbox, redline: this.set.redline, coolantMax: this.set.coolantMax, oilMax: this.set.oilMax,

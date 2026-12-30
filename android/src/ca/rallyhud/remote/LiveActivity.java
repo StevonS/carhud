@@ -29,7 +29,7 @@ public class LiveActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return outside(r.getUrl()); }
             @SuppressWarnings("deprecation") @Override public boolean shouldOverrideUrlLoading(WebView v, String u) { return outside(Uri.parse(u)); }
         });
-        web.loadUrl("file:///android_asset/live.html");
+        web.loadUrl(Look.page(this, "live"));
     }
     private boolean outside(Uri u) { if ("rallyhud".equals(u.getScheme())) finish(); return true; }
     private void show() {

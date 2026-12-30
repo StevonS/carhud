@@ -54,6 +54,7 @@ public class PageActivity extends Activity {
         return true;
     }
     private boolean sorry;
+    private static String hex(int c) { return String.format("#%06x", c & 0xFFFFFF); }
     /** opens the page once the Pi can be reached, over Bluetooth or else over Wi-Fi: the same two ways the home screen has */
     private void go() {
         final Hud hud = Hud.get(this);
@@ -64,12 +65,12 @@ public class PageActivity extends Activity {
             runOnUiThread(new Runnable() { @Override public void run() {
                 if (isDestroyed() || door == null || door.isClosed()) return;
                 if (!there) { sorry(); return; }
-                sorry = false; web.loadUrl("http://127.0.0.1:" + door.getLocalPort() + "/phone/?app=1");
+                sorry = false; web.loadUrl("http://127.0.0.1:" + door.getLocalPort() + "/phone/?app=1&look=" + Look.id(PageActivity.this));
             } });
         } }.start();
     }
     private void sorry() {
-        if (!sorry) web.loadDataWithBaseURL(null, "<meta name=viewport content='width=device-width'><body style='background:#14202b;color:#f3f6f8;font:17px/1.5 sans-serif;margin:0;padding:18px 20px'><a href='rallyhud:back' style='color:#a9b7c2;text-decoration:none;display:inline-block;padding:12px 0'>Back</a><h2 style='font-size:26px;line-height:1.2;margin:14px 0 10px'>The HUD isn't connected</h2><p style='color:#a9b7c2;margin:0 0 12px'>This page comes from the Pi, so the car has to be on. It opens by itself once it's connected.</p><p style='color:#a9b7c2;margin:0'>" + android.text.Html.escapeHtml(Hud.get(this).bluetooth.state) + "</p>", "text/html", "utf-8", null);
+        if (!sorry) web.loadDataWithBaseURL(null, "<meta name=viewport content='width=device-width'><body style='background:" + hex(Look.back(this)) + ";color:" + (Look.light(this) ? "#14202b" : "#f3f6f8") + ";font:17px/1.5 sans-serif;margin:0;padding:18px 20px'><a href='rallyhud:back' style='opacity:.75;text-decoration:none;display:inline-block;padding:12px 0'>Back</a><h2 style='font-size:26px;line-height:1.2;margin:14px 0 10px'>The HUD isn't connected</h2><p style='opacity:.75;margin:0 0 12px'>This page comes from the Pi, so the car has to be on. It opens by itself once it's connected.</p><p style='opacity:.75;margin:0'>" + android.text.Html.escapeHtml(Hud.get(this).bluetooth.state) + "</p>", "text/html", "utf-8", null);
         sorry = true;
         web.postDelayed(new Runnable() { @Override public void run() { if (door != null && !door.isClosed()) go(); } }, 2000);
     }

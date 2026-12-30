@@ -1,5 +1,13 @@
 # Changelog
 
+## RallyHUD 1.19.0, app 8.0
+- **Update the HUD from the phone.** Updates in the app looks on GitHub when you tap it, and the Pi then downloads the new version over Bluetooth with the phone's mobile data. No password needed, after one last `carhud update` that sets it up.
+- **Nothing gets lost when Bluetooth drops.** The phone keeps your route while the HUD can't hear it and hands it over later, also days later. Trips get their missing pieces and are copied again. When you're standing still, it catches up at full speed.
+- **Drive screen**: the phone in a holder as the car's screen, for a car without Android Auto.
+- **Colours**: five schemes, one in World Rally blue and yellow.
+- The same app works with the Evangelion HUD (the `main` branch).
+- Updating no longer interrupts Bluetooth when nothing about it changed.
+
 ## RallyHUD 1.18.1, app 7.1
 - Garage: **Notes**, with a reminder on the day you choose. The first one is there already: register the car with Subaru Canada.
 - Garage, Car: **extended warranty** (company, phone, contract number, deductible, when it ends; reminds you before it does) and **prepaid plans** such as lifetime oil changes, which then show on the jobs they pay for.

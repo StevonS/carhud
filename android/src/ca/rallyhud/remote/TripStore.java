@@ -132,7 +132,7 @@ final class TripStore {
             synchronized (this) { JSONArray rest = new JSONArray(); for (int i = 0; i < todo.length(); i++) if (todo.get(i) != t) rest.put(todo.get(i)); todo = rest; keep(); }
         }
     }
-    private static String keyOf(JSONObject i) { JSONObject g = i.optJSONObject("grades"); return i.optLong("start") + "|" + i.optBoolean("clock") + "|" + i.optDouble("duration") + "|" + i.optInt("dist") + "|" + i.optString("fuel") + "|" + (g == null ? "" : g.optString("mark") + "|" + g.optString("alerts")); }
+    private static String keyOf(JSONObject i) { JSONObject g = i.optJSONObject("grades"); return i.optLong("start") + "|" + i.optBoolean("clock") + "|" + i.optDouble("duration") + "|" + i.optInt("dist") + "|" + i.optString("fuel") + "|" + (g == null ? "" : g.optString("mark") + "|" + g.optString("alerts")) + (i.optInt("fixes") > 0 ? "|" + i.optInt("fixes") : ""); }
     /** the Pi's list on top of ours. What the Pi no longer has stays on the phone */
     private boolean merge(JSONArray a, JSONObject driving) throws JSONException {
         boolean news = false; Set<String> gone = new HashSet<String>(), there = new HashSet<String>();
@@ -141,7 +141,7 @@ final class TripStore {
             JSONObject t = a.getJSONObject(i); String id = t.getString("id"), key = keyOf(t); there.add(id); if (gone.contains(id) || !id.matches("[a-z0-9-]{1,60}")) continue;
             JSONObject e = trips.optJSONObject(id);
             if (e == null || !key.equals(e.optString("key"))) { trips.put(id, new JSONObject().put("item", t).put("key", key).put("need", true)); news = true; }
-            else e.put("item", t);
+            else { e.put("item", t); if (!whole(id)) e.put("need", true); }                 // copied, but the file isn't there or isn't complete
         }
         // begun, but in the end too short for the Pi to keep
         List<String> drop = new ArrayList<String>();
@@ -171,6 +171,12 @@ final class TripStore {
     /* ---------- files ---------- */
     private File file(String id, String kind) { if (!id.matches("[a-z0-9-]{1,60}")) throw new IllegalArgumentException("no such trip"); return new File(dir, id + "." + kind + ".gz"); }
     private boolean has(String id, String kind) { return id.matches("[a-z0-9-]{1,60}") && file(id, kind).exists(); }
+    private final Set<String> fine = new HashSet<String>();
+    /** both files there, and readable to the end: checked once a run */
+    private boolean whole(String id) {
+        if (fine.contains(id)) return true;
+        try { new JSONObject(new String(read(id, "json"), "UTF-8")); if (!has(id, "csv")) return false; read(id, "csv"); fine.add(id); return true; } catch (IOException e) { return false; } catch (JSONException e) { return false; }
+    }
     byte[] read(String id, String kind) throws IOException { return bytes(new GZIPInputStream(new FileInputStream(file(id, kind)))); }
     /** a trip's spreadsheet or track, from the phone or else the Pi */
     byte[] export(Pi pi, String id, String kind) throws IOException {

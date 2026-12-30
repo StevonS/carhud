@@ -34,6 +34,8 @@ public class MapsListener extends NotificationListenerService {
     static volatile boolean listening; static volatile String heard = "", read = ""; static volatile long at;
     private final Runnable again = new Runnable() { @Override public void run() { if (last != null) { LinkService.wake(MapsListener.this, 10); send(last); ui.postDelayed(this, 15000); } } };
 
+    /** what Maps shows now, for the phone's own Drive screen: title, text, arrow; null when it isn't navigating */
+    static volatile String[] turn;
     private static volatile MapsListener me;
     /** the line to the HUD is back: tell it where things stand, without waiting for the next turn */
     static void lineUp() { final MapsListener m = me; if (m != null) m.ui.post(new Runnable() { @Override public void run() { m.ui.removeCallbacks(m.again); if (m.last != null) m.again.run(); else m.send(null); } }); }
@@ -54,12 +56,13 @@ public class MapsListener extends NotificationListenerService {
             heard = "number " + s.getId() + ", " + n.category + (s.isOngoing() ? ", ongoing" : ", not ongoing") + (ours ? "" : ", IGNORED") + "\n" + j.replaceAll(",?\"icon\":\"[^\"]*\"", ", with arrow"); at = System.currentTimeMillis();
             if (!ours) return;
             key = s.getKey(); if (j.equals(last)) return;
+            try { org.json.JSONObject t = new org.json.JSONObject(j); org.json.JSONArray v = t.optJSONArray("views"); String a = t.optString("title"), b = t.optString("text"); if (a.isEmpty() && v != null && v.length() > 0) { a = v.optString(0); b = v.optString(1); } turn = new String[] { a, b, t.optString("icon") }; } catch (org.json.JSONException e) { turn = null; }
             last = j; ui.removeCallbacks(again); again.run();
         } });
     }
     @Override public void onNotificationRemoved(StatusBarNotification s) { if (MAPS.equals(s.getPackageName())) { final String k = s.getKey(); ui.post(new Runnable() { @Override public void run() { if (k.equals(key)) stop(); } }); } }
 
-    private void stop() { ui.removeCallbacks(again); if (last != null) { last = null; key = null; send(null); } }
+    private void stop() { turn = null; ui.removeCallbacks(again); if (last != null) { last = null; key = null; send(null); } }
     private void send(final String j) {
         Hud.get(this).run(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { String r = c.maps(o, j); int i = r.indexOf("\"says\":\""); read = j == null ? "" : i < 0 ? "sent" : r.substring(i + 8, r.lastIndexOf('"')); } }, new Hud.Done() { @Override public void done(boolean ok) { if (!ok && j != null) read = "not sent: the HUD can't be reached"; } });
     }

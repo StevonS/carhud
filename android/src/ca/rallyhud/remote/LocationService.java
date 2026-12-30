@@ -103,21 +103,25 @@ public class LocationService extends Service implements LocationListener {
     }
 
     @Override public void onLocationChanged(Location l) { if (l.hasSpeed() && l.getSpeed() > 3) rolled = android.os.SystemClock.elapsedRealtime();
-        if (!near || System.currentTimeMillis() - l.getTime() > 10000 && l.getElapsedRealtimeNanos() < android.os.SystemClock.elapsedRealtimeNanos() - 3000000000L) return;       // an old fix caught up late
+        if (!near) return;
+        Hud hud = Hud.get(this);
+        if (l.getElapsedRealtimeNanos() < android.os.SystemClock.elapsedRealtimeNanos() - 3000000000L) { keep(hud, l); return; }       // it waited behind one that didn't get through: too late for the map, not for the trip
         String j = String.format(Locale.US, "{\"app\":true,\"time\":%d,\"alt\":%s,\"lat\":%.7f,\"lon\":%.7f,\"accuracy\":%.1f,\"speed\":%s,\"heading\":%s}", System.currentTimeMillis(), l.hasAltitude() ? String.format(Locale.US, "%.1f", l.getAltitude()) : "null", l.getLatitude(), l.getLongitude(), l.getAccuracy(),
             l.hasSpeed() ? String.format(Locale.US, "%.2f", l.getSpeed()) : "null", l.hasBearing() ? String.format(Locale.US, "%.1f", l.getBearing()) : "null");
-        Hud hud = Hud.get(this);
         try {
+            if (!hud.reachable()) throw new IOException("away");
             String r = hud.client.gps(hud, j); lost = 0;
             say("Sharing with the HUD, accurate to " + Math.round(l.getAccuracy()) + " m.");
             if (r.contains("\"url\"")) roads(new JSONObject(r));
         } catch (JSONException e) { /* no roads this time */ } catch (IOException e) {
-            // the GPS stays warm for a few minutes: most gaps are short, and it needs a while to find itself again
+            keep(hud, l);
+            // the GPS stays on while you're driving, up to two hours, and a few minutes after: the trip gets its missing piece later
             long t = android.os.SystemClock.elapsedRealtime(); if (lost == 0) lost = t;
-            if (t - lost > 5000) say("Lost the HUD. Waiting for it to come back.");
-            if (t - lost > 180000) { leave(); work.postDelayed(look, 4000); }
+            if (t - lost > 5000) say("Lost the HUD. Keeping your route here until it's back.");
+            if (t - lost > 180000 && (t - rolled > 180000 || t - lost > 7200000)) { leave(); work.postDelayed(look, 4000); }
         }
     }
+    private static void keep(Hud h, Location l) { double no = Double.NaN; h.fixes.add(System.currentTimeMillis() - (android.os.SystemClock.elapsedRealtimeNanos() - l.getElapsedRealtimeNanos()) / 1000000, l.getLatitude(), l.getLongitude(), l.getAccuracy(), l.hasSpeed() ? l.getSpeed() * 3.6 : no, l.hasBearing() ? l.getBearing() : no, l.hasAltitude() ? l.getAltitude() : no); }
     @Override public void onStatusChanged(String p, int s, Bundle b) { }
     @Override public void onProviderEnabled(String p) { say("Connected. Waiting for GPS."); }
     @Override public void onProviderDisabled(String p) { say("Turn on Location in the phone's settings."); }

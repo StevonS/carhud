@@ -31,6 +31,9 @@ final class Hud implements HudClient.Opener {
     final TripStore trips;
     /** the car's upkeep */
     final Garage garage;
+    /** positions the HUD hasn't heard of yet */
+    final FixLog fixes;
+    final Updater updater;
     private final ExecutorService copies = Executors.newSingleThreadExecutor();
     private final java.util.concurrent.atomic.AtomicBoolean copying = new java.util.concurrent.atomic.AtomicBoolean();
     private volatile boolean near;             // the last sync over Wi-Fi got through
@@ -39,6 +42,7 @@ final class Hud implements HudClient.Opener {
     private Hud(Context c) {
         trips = new TripStore(new java.io.File(c.getFilesDir(), "trips"));
         garage = new Garage(new java.io.File(c.getFilesDir(), "garage"));
+        fixes = new FixLog(new java.io.File(c.getFilesDir(), "fixes.txt")); updater = new Updater(c, this);
         bluetooth = new BtLine(c, client);
         voice = new Voice(c, this);
         // the car's hotspot has no internet, so Android would send our requests out over mobile data: ask for the Wi-Fi itself
@@ -80,9 +84,14 @@ final class Hud implements HudClient.Opener {
     void syncTrips(final int most) {
         if (!reachable() || !copying.compareAndSet(false, true)) return;
         copies.execute(new Runnable() { @Override public void run() {
-            try { Tunnel t = client.tunnel; if (t != lastLine || !near) trips.again(); lastLine = t; trips.sync(pi, most); near = true; } catch (IOException e) { near = false; } catch (RuntimeException e) { near = false; } finally { copying.set(false); }
+            try { Tunnel t = client.tunnel; if (t != lastLine || !near) trips.again(); lastLine = t;
+                // first where the phone was while the line was down: it changes the trips that are copied next
+                try { for (int k = 0; k < Math.max(1, most) && fixes.send(pi); k++) { } } catch (IOException e) { if (!String.valueOf(e.getMessage()).matches(".*answered 40[34]")) throw e; }
+                trips.sync(pi, most); near = true; } catch (IOException e) { near = false; } catch (RuntimeException e) { near = false; } finally { copying.set(false); }
         } });
     }
+    /** something isn't on both sides yet */
+    boolean behind() { return fixes.size() > 0 || trips.left() > 0; }
     boolean overBluetooth() { Tunnel t = client.tunnel; return t != null && t.alive(); }
     final BtLine bluetooth;
     @Override public HttpURLConnection open(URL u) throws IOException {
