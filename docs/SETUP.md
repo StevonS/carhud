@@ -27,6 +27,7 @@ Work through it in order. Everything up to section 6 happens on a desk, so probl
 
 | Part | Job |
 |---|---|
+| Bluetooth keeps dropping, and `carhud bluetooth` counts broken Bluetooth messages or power dips | The Pi 3 Model B loses bytes from its Bluetooth chip when it's busy or its power dips | Fix the power first: a 5 V supply good for 2.5 A or more, with a short, thick micro-USB cable, and the screen on its own supply. The update also slows that line down (`krnbt_baudrate` in `config.txt`; restart the Pi once) |
 | Raspberry Pi 3 | Runs CarHUD: the HUD graphics, OBD reading, phone link, sound |
 | Midas 5" HUD display (MDT0500D2IH-HDMI) | Lies face up on the dash; the windshield reflects it to you |
 | 3.5" SPI touch LCD (Waveshare 3.5" A type) | Plugs onto the Pi; shows the debug console |
@@ -102,7 +103,7 @@ Soldering iron and solder · multimeter · wire stripper and crimper · heat gun
    ```
    To choose your own, set `PHONE_AP_PASSWORD=` (8–63 characters) in `/etc/carhud.conf`.
 
-Updating later is always `carhud update`. Your settings in `/etc/carhud.conf` are kept.
+Updating later: **Updates** in the phone app, or `carhud update`. Your settings in `/etc/carhud.conf` are kept.
 
 ---
 
@@ -298,6 +299,96 @@ Pick a bolt that goes into bare body metal near the fuse box or behind the dash.
 - **Updates:** at home on your Wi-Fi, run `carhud update`.
 
 ---
+
+## The phone app, trips and updates
+
+### The phone app (Android)
+
+The same app as the rally HUD's, **RallyHUD**. It reaches the Pi over Bluetooth, so the phone's Wi-Fi stays free for wireless Android Auto. The EVA HUD changes its screens by itself, so the app shows no page buttons here, and there's no co-driver.
+
+1. On the phone, open `http://carhud.local:8078/phone/rallyhud-remote.apk` (in the car: `http://10.42.0.1/phone/rallyhud-remote.apk`), allow the browser to install apps, and install it.
+2. On the Pi, run `carhud pair`. In the phone's Bluetooth settings, pick **CarHUD** and confirm the code.
+3. Open the app and tap **Setup**. It lists what still has to be turned on: Bluetooth, keep running, location, Google Maps directions.
+
+If it drops, **Setup → Bluetooth → If it keeps dropping** has a report to copy (also `carhud bluetooth`).
+
+### Home Wi-Fi and the car's own hotspot
+
+The Pi takes care of this by itself, all the time:
+
+- **A Wi-Fi network it knows is there:** it uses that. A phone hotspot with your home network's name and password counts as home.
+- **None is there for about 45 seconds:** it starts its own hotspot, **CarHUD**. `carhud wifi` shows the password, `carhud wifi password` changes it. Join it and open `http://10.42.0.1/`, or `ssh` to `10.42.0.1`.
+- **While the hotspot runs,** it looks for a known network once a minute and switches to it. If somebody is using the hotspot, they get 5 minutes first.
+- **While the RallyHUD app is on Bluetooth,** Wi-Fi rests: no hotspot and no searching, because both use the same antenna. Two minutes after the app is gone the hotspot is back. A network the Pi has joined stays on, so `ssh` at home keeps working. Parked, it looks for a known network every 5 minutes. `PHONE_AP_REST=0` in `/etc/carhud.conf` turns this off.
+- **If joining fails,** the hotspot comes back and it tries again 5 minutes later.
+
+A hotspot you start with `carhud wifi hotspot` stays until its time is up, `carhud wifi home`, or a restart. `carhud wifi log` shows every switch and why. `PHONE_AP=` in `/etc/carhud.conf` can be `auto`, `on` (always the hotspot) or `off`.
+
+With wireless Android Auto, don't let the phone join CarHUD by itself: it needs its Wi-Fi for the car. Forget the network on the phone after using it, or turn off auto-connect for it.
+
+### Live readings and tips
+
+**Live readings and tips** in the app (or `http://carhud.local/live`) shows the car right now: temperatures, boost, fuel use, battery and more, each with what it means, and the most important tip on top. In Android Auto it's the **Live** tab. Android Auto only lets this kind of app show lists, so there it's rows that refresh every couple of seconds; tap one for what it means and the highest value of the drive.
+
+### Trips
+
+The app keeps its own copy of every trip, so Trips opens with the Pi switched off. While you drive it copies the trip so far every minute or two; the finished trip replaces it the next time the HUD is connected. Older trips are copied one by one while connected. Deleting a trip in the app deletes it on the Pi too; deleting it in a browser leaves the phone's copy. Removing the app removes its copies.
+
+
+Every drive records itself. It starts with the engine and ends two minutes after it stops, or when the Pi loses power. Open **Trips** in the RallyHUD app, or `http://carhud.local/trips` on a computer.
+
+- The OBD cable gives the engine's readings, speed and fuel. The phone's **Share location** gives the map, height and cornering. Either works without the other.
+- Which readings there are depends on the car. Fuel is estimated from the air flow if the car doesn't report it.
+- Drives under 300 m aren't kept. The demo and test drives are never recorded.
+- The files are in `~/.carhud/trips` on the Pi, and go nowhere else unless you save or copy them. They hold where you've been, and anyone on the Pi's Wi-Fi or your home network can open the page. An hour takes well under 1 MB. Recording pauses when the card has less than 300 MB free; nothing is deleted by itself.
+- `TRIP_RECORD=0` in `/etc/carhud.conf` turns recording off.
+
+### Grades
+
+| Grade | Looks at | Held against |
+|---|---|---|
+| Smooth driving | Hard braking, acceleration and cornering, throttle stabs, steady speed | How often per 10 km |
+| Spirited driving | At least 5 bends taken at some pace: how steady, braking before or in the bend, how alike | Itself; more speed or more g earns nothing |
+| Fuel economy | L/100 km | The official rating (12.7 city, 9.4 highway), mixed to your average speed. The note compares with your own trips |
+| Engine performance | Boost when flat out, fuel mixture, heat of the intake air | Subaru's 0.83 bar until there are 3 trips with a full-throttle pull, then your own usual |
+| Engine health | Fault codes, coolant, oil, fuel correction, voltage, idle | The temperature limits in the settings, and the usual workshop limits |
+| Engine care | Pushing it cold, the redline, high boost at low revs | Seconds |
+
+A+ is 95 and up, A 87, B 75, C 60, D 45. Apart from the fuel rating, boost and fuel correction, the scales are round numbers chosen for this project: good for comparing your trips, not a standard. The rules are in `server/grades.js` and `server/care.js`. The grades can't replace a mechanic: OBD doesn't show knock, oil level or wear.
+
+The Pi often loses its power with the key. The phone then shows the notification about two minutes later, from the last grades it got. On the HUD you only see them if the Pi still has power.
+
+After a tune or new parts, tap **I changed the car** at the bottom of any trip, and boost and fuel are compared with trips from then on.
+
+### Updating from the phone
+
+**Updates** in the app has a **Check for updates** button. Nothing checks or installs by itself. When there's something new, **Update the HUD** makes the Pi fetch it from GitHub over Bluetooth, with your phone's mobile data. Do it parked, and keep the car's power on until it says it went well. **Get app** downloads the new app in your browser.
+
+- **It needs one `carhud update` first,** which asks for your password a last time. That allows the HUD to run a single thing without it: `/usr/local/sbin/carhud-apply`, which updates this project from GitHub or restarts the Pi, and takes no other orders. Your password and `sudo` stay as they are.
+- The connection is encrypted between the Pi and GitHub: the phone passes it on and can't change it. The way out only reaches GitHub, and only works over Bluetooth with a paired phone.
+- Now and then an update brings new system packages. Those are too big for Bluetooth, and the app then asks for one `carhud update` on Wi-Fi.
+- `PHONE_UPDATES=0` in `/etc/carhud.conf`, then `carhud update`, takes the permission away.
+
+### The phone as the car's screen
+
+**Drive screen on this phone** is for a phone in a holder, without Android Auto: speed, the next turn, boost and temperatures, warnings. Set it up before you drive off. Without the HUD it shows the phone's own speed and Google Maps' next turn.
+
+### When the connection drops on a drive
+
+The Pi keeps recording the car, and the phone keeps recording where you are. At the next connection, even days later, the phone hands over the missing part of the route, the Pi puts it into the trip, and the app copies the finished trip again. **Trips** on the home screen says when something is still waiting. What neither of them saw stays empty: with the Pi off there are no engine readings.
+
+### The Garage
+
+In the app, tap **Set up your garage** and type the odometer. After that:
+
+- **Due** lists what the car needs, the most urgent first. *No record yet* means it should have been done by now but nobody wrote it down: look in the service history, then tap **Done** and give the real date.
+- **Checks** has lists for a car you just bought, every month, before and after winter, and hard drives.
+- **To get** is what's worth buying. Tick the winter tires there, and the app reminds you in November and April.
+- **History** is everything that was done. The app keeps a copy in Downloads; **Send a copy** puts one somewhere safer.
+- **Notes** is for anything else, with a reminder if you give it a day.
+- **Car** has the warranty, your extended warranty and prepaid plans, the plan (normal or hard use) and the numbers: oil, pressures, torque.
+
+The odometer goes on with every recorded trip. Correct it now and then if you also drive without the HUD.
 
 ## 10. Troubleshooting
 

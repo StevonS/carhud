@@ -36,7 +36,7 @@ class Phone extends EventEmitter {
     start() {
         if (!this.cfg.on('PHONE_BLUETOOTH')) { this.bt.error = 'off in the settings (PHONE_BLUETOOTH=0)'; this.log('info', 'bluetooth: off (PHONE_BLUETOOTH=0)'); return; }
         const env = Object.assign({}, process.env, {
-            CARHUD_BT_NAME: this.cfg.PHONE_NAME, CARHUD_BT_ANCS: this.cfg.on('PHONE_NOTIFICATIONS') ? '1' : '0',
+            CARHUD_PORT: String(this.cfg.port), CARHUD_BT_NAME: this.cfg.PHONE_NAME, CARHUD_BT_ANCS: this.cfg.on('PHONE_NOTIFICATIONS') ? '1' : '0',
             CARHUD_BT_STATE: path.join(this.cfg.DATA_DIR, 'bluetooth.json'), CARHUD_BT_ADAPTER: this.cfg.PHONE_ADAPTER || '',
             CARHUD_BT_AUTOPAIR: this.cfg.PHONE_PAIR_CONFIRM === '1' ? '0' : '1',
         });
@@ -52,7 +52,7 @@ class Phone extends EventEmitter {
         c.on('exit', (code) => {
             if (c !== this.child) return;
             this.child = null;
-            this.bt.available = false; this.changed();
+            this.bt.available = false; this.bt.app = false; this.changed();
             const why = /ModuleNotFoundError: No module named '(\w+)'/.exec(errText);
             if (why) this.log('error', 'bluetooth: python module "' + why[1] + '" missing (sudo apt install python3-dbus python3-gi), retrying in a minute');
             else this.log('warn', 'bluetooth helper stopped (code ' + code + ')' + (errText ? ': ' + errText.trim().split('\n').slice(-1)[0] : ''));
@@ -78,6 +78,7 @@ class Phone extends EventEmitter {
             case 'state':
                 this.backoff = 2000;
                 Object.assign(this.bt, { available: true, adapter: m.adapter, devices: m.devices, media: m.media, volume: m.volume });
+                this.bt.app = !!m.app;
                 this.changed();
                 break;
             case 'pair-request':
@@ -131,7 +132,7 @@ class Phone extends EventEmitter {
                 }
             }
         }
-        this.gps = { lat, lon, speed, heading, accuracy: Number(f.accuracy) || null, at: now, sim: !!f.sim };
+        this.gps = { lat, lon, speed, heading, accuracy: Number(f.accuracy) || null, alt: typeof f.alt === 'number' && isFinite(f.alt) ? f.alt : null, at: now, sim: !!f.sim };
         if (this.nav.route) {
             const pr = this.nav.update({ lat, lon, speed: speed || 0, accuracy: this.gps.accuracy });
             if (pr && pr.arrived && !this.arrivedSaid) { this.arrivedSaid = true; this.log('info', 'navigation: arrived at ' + (this.nav.route.dest && this.nav.route.dest.name)); }
@@ -146,7 +147,7 @@ class Phone extends EventEmitter {
     /** HUD values while driving on GPS alone (no OBD): speed and G; gear isn't known, so 1 while moving. */
     hudValues() {
         const g = this.gps, sp = g && g.speed !== null ? g.speed : 0;
-        if (!this.gpsFresh()) return { rpm: 0, speed: 0, gear: 0 };
+        if (!this.gpsFresh()) return { rpm: 0, speed: null, gear: 0 };       // not known, which isn't the same as standing still
         if (sp >= 3) this.stillSince = 0; else if (!this.stillSince) this.stillSince = Date.now();
         const parked = this.stillSince && Date.now() - this.stillSince > 3000;
         return { speed: Math.round(sp), rpm: 0, gear: parked ? 0 : 1, gLong: Math.round(this.gLong * 100) / 100, gLat: Math.round(this.gLat * 100) / 100 };
@@ -155,10 +156,11 @@ class Phone extends EventEmitter {
     setRoute(r) {
         this.nav.set(r); this.arrivedSaid = false;
         if (this.gps) this.nav.update(this.gps);
+        this.emit('route');
         this.log('info', 'navigation: to ' + ((r.dest && r.dest.name) || 'destination') + ', ' + (this.nav.total / 1000).toFixed(1) + ' km');
         this.changed();
     }
-    clearRoute() { this.nav.simulate(0); this.nav.clear(); this.log('info', 'navigation: ended'); this.changed(); }
+    clearRoute() { this.nav.simulate(0); this.nav.clear(); this.emit('route'); this.log('info', 'navigation: ended'); this.changed(); }
     simulate(kmh) { const ok = this.nav.simulate(Number(kmh) || 0, (f) => this.fix(f)); this.changed(); return ok; }
 
     state() {
@@ -166,7 +168,8 @@ class Phone extends EventEmitter {
         return {
             bt: this.bt, pairing: this.pairing, lastPair: this.lastPair || null, notifications: this.notifications.slice(0, 20),
             gps: g ? Object.assign({ age: Date.now() - g.at, fresh: this.gpsFresh() }, g) : null,
-            nav: this.nav.state(), simulating: this.nav.simulating,
+            // without the route's points and turns: this goes out with every position, and a whole route each second chokes a Bluetooth line
+            nav: (n => n && Object.assign(n, { coords: undefined, steps: undefined }))(this.nav.state()), simulating: this.nav.simulating,
         };
     }
 }

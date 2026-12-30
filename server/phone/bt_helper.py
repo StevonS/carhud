@@ -28,6 +28,8 @@ import dbus.mainloop.glib
 import dbus.service
 from gi.repository import GLib
 
+import bt_link
+
 BLUEZ = 'org.bluez'
 ADAPTER = 'org.bluez.Adapter1'
 DEVICE = 'org.bluez.Device1'
@@ -56,6 +58,8 @@ ANCS_ON = os.environ.get('CARHUD_BT_ANCS', '1') == '1'
 STATE_FILE = os.environ.get('CARHUD_BT_STATE', os.path.expanduser('~/.carhud/bluetooth.json'))
 RECONNECT_EVERY = int(os.environ.get('CARHUD_BT_RECONNECT', '15'))
 # accept pairing by itself while the pairing window (Pair a phone) is open: you confirm the code on the phone
+PORT = int(os.environ.get('CARHUD_PORT', '8078'))
+RESCUE = [int(x) for x in os.environ.get('CARHUD_BT_RESCUE', '45,180,600').split(',')]
 AUTO_PAIR = os.environ.get('CARHUD_BT_AUTOPAIR', '1') == '1'
 
 
@@ -336,10 +340,61 @@ class Ancs:
         self.write(struct.pack('<BIB', 2, int(uid), 0 if positive else 1))
 
 
+class AppLine(dbus.service.Object):
+    """The Android app's own channel (see bt_link.py). BlueZ calls this when a paired phone opens it."""
+    PATH = '/carhud/app'
+
+    def __init__(self, bus, owner):
+        super().__init__(bus, self.PATH)
+        self.owner = owner
+        self.links = {}
+        try:                    # the Pi's way out through the phone, for updates
+            bt_link.Proxy(lambda: next((x for x in list(self.links.values()) if x and not x.dead), None))
+        except OSError as e:
+            log('warn', 'updates over Bluetooth: no proxy (%s)' % e)
+
+    @dbus.service.method('org.bluez.Profile1', in_signature='oha{sv}', out_signature='')
+    def NewConnection(self, device, fd, props):
+        device = str(device)
+        old = self.links.pop(device, None)
+        if old:
+            log('info', 'the app connected again before the old connection had ended')
+            old.close('it connected again')
+        name = self.owner.devices.get(device, {}).get('Alias') or 'a phone'
+        link = [None]
+
+        def closed():
+            if self.links.get(device) is link[0]:
+                del self.links[device]
+                self.owner.keep_clear(900)
+                self.owner.app_gone = time.monotonic()
+                n = int(time.monotonic() - link[0].since)
+                log('info', '%s: app disconnected after %s: %s' % (name, '%d s' % n if n < 120 else '%d min' % (n // 60), link[0].why or 'closed'))
+                GLib.idle_add(self.owner.emit)
+        link[0] = self.links[device] = bt_link.Link(fd.take(), PORT, closed)
+        gone, self.owner.app_gone, self.owner.rescues = self.owner.app_gone, None, 0
+        log('info', '%s: app connected over Bluetooth%s' % (name, ' (it was away for %d s)' % (time.monotonic() - gone) if gone else ''))
+        self.owner.hush()
+        self.owner.emit()
+        addr = self.owner.devices.get(device, {}).get('Address')
+        if addr and addr not in self.owner.app_users:
+            self.owner.app_users.insert(0, addr)
+            self.owner.save()
+
+    @dbus.service.method('org.bluez.Profile1', in_signature='o', out_signature='')
+    def RequestDisconnection(self, device):
+        link = self.links.pop(str(device), None)
+        if link:
+            link.close('disconnected by the phone or by BlueZ')
+
+    @dbus.service.method('org.bluez.Profile1', in_signature='', out_signature='')
+    def Release(self):
+        pass
+
+
 class Bt:
     def __init__(self, bus):
         self.bus = bus
-        self.om = dbus.Interface(bus.get_object(BLUEZ, '/'), OM)
         self.adapter = None
         self.devices = {}      # path -> Device1 props (+ battery)
         self.players = {}      # path -> MediaPlayer1 props
@@ -347,27 +402,72 @@ class Bt:
         self.chars = {}        # path -> {uuid, device}
         self.ancs = {}         # device path -> Ancs
         self.agent = Agent(bus, self)
+        self.app = AppLine(bus, self)
         self.advert = Advert(bus) if ANCS_ON else None
         self.adv_on = False
         self.emit_timer = None
-        self.recent = self.load_recent()
+        self.recent, self.app_users = self.load_recent()
         self.reconnecting = False
+        self.clear_until = time.monotonic() + 60 if self.app_users else 0
         self.window_until = 0
+        self.moaned = None
+        self.ticking = False
+        self.app_gone = None        # when the app's line dropped, while it's still missing
+        self.rescues = 0
+        bus.add_signal_receiver(self.on_reason, 'Disconnected', DEVICE, BLUEZ, path_keyword='path')
         bus.add_signal_receiver(self.on_added, 'InterfacesAdded', OM, BLUEZ)
         bus.add_signal_receiver(self.on_removed, 'InterfacesRemoved', OM, BLUEZ)
         bus.add_signal_receiver(self.on_changed, 'PropertiesChanged', PROPS, BLUEZ, path_keyword='path')
         bus.add_signal_receiver(self.on_owner, 'NameOwnerChanged', 'org.freedesktop.DBus', arg0=BLUEZ)
 
     # ---------- startup ----------
+    def look(self):
+        """Runs every 3 s: no adapter (yet, or since Bluetooth restarted)? See if there's one now."""
+        if not self.adapter:
+            self.setup()
+        elif not self.app.links and time.monotonic() > self.clear_until:
+            self.advertise()
+        self.rescue()
+        return True
+
+    def rescue(self):
+        """The app dropped and doesn't come back: the radio may be stuck. Switch it off and on after 45 s, 3 and 10 minutes.
+        If the phone just left, that does no harm; not while another phone is connected."""
+        if not self.adapter or self.app_gone is None or self.rescues >= len(RESCUE) or time.monotonic() - self.app_gone < RESCUE[self.rescues]:
+            return
+        if self.app.links or any(d.get('Connected') and d.get('Address') not in self.app_users for d in self.devices.values()):
+            return
+        if any(t.get('State') == 'active' for t in self.transports.values()):       # it plays music through the Pi: the radio is fine
+            return
+        self.rescues += 1
+        log('info', 'the app has not come back: switching the radio off and on')
+        ad = self.props_if(self.adapter, ADAPTER)
+
+        def on(*_):
+            ad.Set(ADAPTER, 'Powered', dbus.Boolean(True), reply_handler=lambda: log('info', 'the radio is on again'),
+                   error_handler=lambda e: log('warn', 'the radio does not come back on: %s' % e))
+            return False
+        ad.Set(ADAPTER, 'Powered', dbus.Boolean(False), reply_handler=lambda: GLib.timeout_add_seconds(2, on),
+               error_handler=lambda e: (log('warn', 'the radio does not answer: %s' % e), on()))
+
+    def on_reason(self, name, message, path=None):
+        log('info', '%s: link ended: %s %s' % (self.devices.get(str(path), {}).get('Alias') or 'a phone', str(name).split('.')[-1], message))
+
+    def moan(self, text):
+        if text != self.moaned:
+            self.moaned = text
+            log('warn', text)
+
     def setup(self):
         try:
-            objs = self.om.GetManagedObjects()
+            # asked for afresh each time: a kept one still points at the Bluetooth service from before a restart
+            objs = dbus.Interface(self.bus.get_object(BLUEZ, '/'), OM).GetManagedObjects()
         except dbus.exceptions.DBusException as e:
-            log('warn', 'BlueZ not running (%s); waiting for it' % e.get_dbus_name())
+            self.moan('BlueZ not running (%s); waiting for it' % e.get_dbus_name())
             return False
         adapters = sorted(str(p) for p, i in objs.items() if ADAPTER in i)
         if not adapters:
-            log('warn', 'no Bluetooth adapter; waiting for one')
+            self.moan('no Bluetooth adapter; waiting for one')
             return False
         self.adapter = next((a for a in adapters if WANT_ADAPTER and a.endswith('/' + WANT_ADAPTER)), adapters[0])
         for p, i in objs.items():
@@ -390,19 +490,48 @@ class Bt:
             mgr.RequestDefaultAgent(Agent.PATH)
         except dbus.exceptions.DBusException as e:
             log('error', 'cannot register the pairing agent: %s' % e)
+        try:
+            pm = dbus.Interface(self.bus.get_object(BLUEZ, '/org/bluez'), 'org.bluez.ProfileManager1')
+            try:
+                pm.UnregisterProfile(AppLine.PATH)
+            except dbus.exceptions.DBusException:
+                pass
+            pm.RegisterProfile(AppLine.PATH, bt_link.UUID, {
+                'Name': 'RallyHUD', 'Role': 'server', 'Channel': dbus.UInt16(bt_link.CHANNEL), 'ServiceRecord': bt_link.RECORD,
+                'RequireAuthentication': dbus.Boolean(True), 'RequireAuthorization': dbus.Boolean(False)})
+        except dbus.exceptions.DBusException as e:
+            log('warn', 'the Android app can only use Wi-Fi: %s' % e)
         self.advertise()
         log('info', 'ready on %s as "%s"' % (self.adapter.split('/')[-1], NAME))
+        self.moaned = None
+        self.reconnecting = False
         self.emit()
-        GLib.timeout_add_seconds(RECONNECT_EVERY, self.reconnect_tick)
-        GLib.timeout_add(1000, self.position_tick)
+        if not self.ticking:
+            self.ticking = True
+            GLib.timeout_add_seconds(RECONNECT_EVERY, self.reconnect_tick)
+            GLib.timeout_add(1000, self.position_tick)
         GLib.timeout_add_seconds(2, lambda: self.reconnect_tick() and False)
         return True
 
     def props_if(self, path, _iface=None):
         return dbus.Interface(self.bus.get_object(BLUEZ, path), PROPS)
 
+    # ---------- room for the Android app: the Pi has one radio, and while it calls another phone nobody can call it ----------
+    def keep_clear(self, seconds):
+        self.clear_until = max(self.clear_until, time.monotonic() + seconds)
+
+    def hush(self):
+        """the app is on: stop calling out to iPhones; look() starts it again when the app has been away for a while"""
+        if self.adv_on and self.adapter:
+            self.adv_on = False
+            try:
+                dbus.Interface(self.bus.get_object(BLUEZ, self.adapter), 'org.bluez.LEAdvertisingManager1').UnregisterAdvertisement(
+                    Advert.PATH, reply_handler=ignore, error_handler=ignore)
+            except dbus.exceptions.DBusException:
+                pass
+
     def advertise(self):
-        if not self.advert or self.adv_on or not self.adapter:
+        if not self.advert or self.adv_on or not self.adapter or time.monotonic() < self.clear_until or self.app.links:
             return
         try:
             mgr = dbus.Interface(self.bus.get_object(BLUEZ, self.adapter), 'org.bluez.LEAdvertisingManager1')
@@ -418,7 +547,7 @@ class Bt:
             log('info', 'BlueZ started')
             self.devices.clear(); self.players.clear(); self.transports.clear(); self.chars.clear(); self.ancs.clear()
             self.adv_on = False
-            GLib.timeout_add_seconds(1, lambda: self.setup() and False)
+            GLib.timeout_add_seconds(1, lambda: self.look() and False)      # look() goes on every few seconds if it's too early
         elif old and not new:
             log('warn', 'BlueZ stopped')
             self.adapter = None
@@ -525,28 +654,33 @@ class Bt:
     def load_recent(self):
         try:
             with open(STATE_FILE) as f:
-                return json.load(f).get('recent', [])
+                s = json.load(f)
+                return s.get('recent', []), s.get('app', [])
         except (OSError, ValueError):
-            return []
+            return [], []
 
     def remember(self, path):
         addr = self.devices.get(path, {}).get('Address')
         if not addr:
             return
         self.recent = [addr] + [a for a in self.recent if a != addr]
+        self.save()
+
+    def save(self):
         try:
             os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
             with open(STATE_FILE, 'w') as f:
-                json.dump({'recent': self.recent[:10]}, f)
+                json.dump({'recent': self.recent[:10], 'app': self.app_users[:10]}, f)
         except OSError:
             pass
 
     def reconnect_tick(self):
-        """No phone connected: try the paired ones, most recent first (phones also reconnect by themselves)."""
-        if not self.adapter or self.reconnecting or any(d.get('Connected') for d in self.devices.values()):
+        """No phone connected: try the paired ones, most recent first (phones also reconnect by themselves).
+        Not the ones with the Android app: it calls us, and a full connection would pull its music away from the car."""
+        if not self.adapter or self.reconnecting or time.monotonic() < self.clear_until or any(d.get('Connected') for d in self.devices.values()):
             return True
         order = {a: i for i, a in enumerate(self.recent)}
-        cands = sorted((p for p, d in self.devices.items() if d.get('Paired') and d.get('Trusted')),
+        cands = sorted((p for p, d in self.devices.items() if d.get('Paired') and d.get('Trusted') and d.get('Address') not in self.app_users),
                        key=lambda p: order.get(self.devices[p].get('Address'), 99))
         if not cands:
             return True
@@ -620,7 +754,7 @@ class Bt:
                      'positionAt': int(p.get('_posAt', time.time()) * 1000)}
         tp = self.transport()
         vol = self.transports[tp].get('Volume') if tp else None
-        out({'t': 'state', 'adapter': a, 'devices': devs, 'media': media, 'volume': vol})
+        out({'t': 'state', 'adapter': a, 'devices': devs, 'media': media, 'volume': vol, 'app': bool(self.app.links)})
         return False
 
     # ---------- commands from the server ----------
@@ -629,9 +763,12 @@ class Bt:
         try:
             if t == 'discoverable':
                 secs = int(m.get('seconds', 180))
+                self.look()
                 if not self.adapter:
                     return log('error', 'no Bluetooth adapter, so phones cannot find the Pi (is Bluetooth blocked? try: carhud phone --check)')
                 self.window_until = time.time() + secs if m.get('on', True) else 0
+                if m.get('on', True):
+                    self.clear_until = 0        # a new phone, an iPhone perhaps
                 ad = self.props_if(self.adapter)
                 ad.Set(ADAPTER, 'Powered', dbus.Boolean(True))
                 ad.Set(ADAPTER, 'Pairable', dbus.Boolean(True))
@@ -683,13 +820,9 @@ def main():
     bt = Bt(bus)
     loop = GLib.MainLoop()
 
-    def try_setup():
-        if bt.adapter:
-            return False
-        return not bt.setup()      # keep retrying every 5 s until there is an adapter
     if not bt.setup():
         out({'t': 'state', 'adapter': None, 'devices': [], 'media': None, 'volume': None})
-        GLib.timeout_add_seconds(5, try_setup)
+    GLib.timeout_add_seconds(3, bt.look)
 
     buf = {'s': ''}
 

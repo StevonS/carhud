@@ -5,8 +5,11 @@
 #                                          open: a test hotspot named "<name>-test" with no password
 #   carhud-wifi home                       back to the Wi-Fi network the Pi was on before
 #   carhud-wifi status                     what the Wi-Fi is doing, the hotspot's real settings and password
+#   carhud-wifi password                   asks for a new password for the hotspot, and uses it from then on
 #   carhud-wifi log                        what happened, including each phone's attempt to join
-#   carhud-wifi auto                       at boot: the hotspot if PHONE_AP=on, or =auto and no known Wi-Fi
+#   carhud-wifi watch                      runs all the time (carhud-wifi-auto.service). PHONE_AP=auto: home Wi-Fi when
+#                                          it's there, the hotspot when it isn't, looking for home once a minute.
+#                                          PHONE_AP=on: always the hotspot. A hotspot that fails is started again
 #
 # The hotspot runs on hostapd (PHONE_AP_BACKEND=hostapd, the default). NetworkManager's own hotspot
 # (PHONE_AP_BACKEND=nm) always offers WPA-PSK-SHA256 next to plain WPA2, which the Pi's Wi-Fi chip mishandles
@@ -18,30 +21,50 @@
 set -u
 CON=carhud-ap
 TEST=carhud-ap-test
-LOG=/var/log/carhud-wifi.log
-STATE=/var/lib/carhud
+LOG=${CARHUD_WIFI_LOG:-/var/log/carhud-wifi.log}
+STATE=${CARHUD_STATE:-/var/lib/carhud}
 SELF=$(readlink -f "$0")
 [ "$(id -u)" = 0 ] || exec sudo "$SELF" "$@"
 CONF=${CARHUD_CONF:-/etc/carhud.conf}
-conf_get() { sed -n "s/^$1=//p" "$CONF" 2>/dev/null | tail -n1 | sed 's/^"\(.*\)"$/\1/'; }
-log() { echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
+conf_get() { sed -n "s/^$1=//p" "$CONF" 2>/dev/null | tail -n1 | sed -e 's/\r$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; }
+log() { [ "$(stat -c %s "$LOG" 2>/dev/null || echo 0)" -gt 500000 ] && { tail -n 1500 "$LOG" > "$LOG.new"; mv "$LOG.new" "$LOG"; }; echo "$(date '+%F %T') [$(cut -c1-4 /proc/sys/kernel/random/boot_id) up $(cut -d. -f1 /proc/uptime) s] $*" | tee -a "$LOG"; }
 wifi_if() { nmcli -t -f DEVICE,TYPE device | awk -F: '$2=="wifi"{print $1; exit}'; }
-active() { nmcli -t -f NAME,TYPE connection show --active | awk -F: '$2 ~ /wireless/ {print $1; exit}'; }
-country() { iw reg get 2>/dev/null | awk '/^country/ {print $2; exit}' | tr -d ':'; }
+# the Wi-Fi network in use; joined for real, not still trying (names can hold colons, so count from the end)
+active() { nmcli -t -e no -f NAME,TYPE,STATE connection show --active | awk -F: '$NF=="activated" && $(NF-1) ~ /wireless/ {sub(/:[^:]*:[^:]*$/, ""); print; exit}'; }
+trying() { nmcli -t -e no -f NAME,TYPE,STATE connection show --active | grep -q 'wireless:activating$'; }
+now() { cut -d. -f1 "${CARHUD_UPTIME:-/proc/uptime}"; }
+# The Pi may not send without a country. At home it often picks that up from the router, in the car there's nobody to
+# tell it: so the setting, what the Pi says, what it was last time, and last the country of its time zone
+country() {
+    local c z; c=$(conf_get PHONE_AP_COUNTRY)
+    [ -n "$c" ] || c=$(iw reg get 2>/dev/null | awk '/^country/ {print $2; exit}' | tr -d ':')
+    if [ -z "$c" ] || [ "$c" = 00 ] || [ "$c" = 99 ]; then c=$(cat "$STATE/wifi-country" 2>/dev/null); fi
+    if [ -z "$c" ]; then z=$(readlink -f /etc/localtime 2>/dev/null | sed 's#.*/zoneinfo/##'); c=$(awk -v z="$z" '$3==z {print $1; exit}' /usr/share/zoneinfo/zone.tab 2>/dev/null); fi
+    echo "$c"
+}
+use_country() {
+    local c; c=$(country); [ -n "$c" ] || return 0
+    [ "$c" = "$(cat "$STATE/wifi-country" 2>/dev/null)" ] || echo "$c" > "$STATE/wifi-country"
+    iw reg set "$c" 2>/dev/null; rfkill unblock wifi 2>/dev/null; return 0
+}
 has_con() { nmcli -t -f NAME connection show | grep -qx "$1"; }
 
 command -v nmcli >/dev/null || { echo "NetworkManager (nmcli) is not installed: no hotspot"; exit 1; }
 IF=$(wifi_if)
-[ -n "$IF" ] || { echo "no Wi-Fi device found"; exit 1; }
+# at boot the Wi-Fi can take a while to show up: the watcher waits for it
+[ -n "$IF" ] || case "${1:-}" in watch|auto) ;; *) echo "no Wi-Fi device found"; exit 1;; esac
 SSID=$(conf_get PHONE_AP_SSID); SSID=${SSID:-CarHUD}
 PASS=$(conf_get PHONE_AP_PASSWORD)
 CH=$(conf_get PHONE_AP_CHANNEL); CH=${CH:-6}
 mkdir -p "$STATE"
-RUN=/run/carhud; mkdir -p "$RUN"
+RUN=${CARHUD_RUN:-/run/carhud}; mkdir -p "$RUN"
 BACKEND=$(conf_get PHONE_AP_BACKEND); BACKEND=${BACKEND:-hostapd}
 HOSTAPD=$(command -v hostapd || echo /usr/sbin/hostapd)
 if [ "$BACKEND" = hostapd ] && [ ! -x "$HOSTAPD" ]; then BACKEND=nm; NO_HOSTAPD=1; else NO_HOSTAPD=0; fi
 DNSMASQ=$(command -v dnsmasq || echo /usr/sbin/dnsmasq)
+# one switch at a time: yours, the panel's and the watcher's
+lock() { exec 9>"$RUN/lock"; flock ${1:--w 90} 9; }
+unlock() { exec 9>&-; }
 ap_on() { [ -f "$RUN/hotspot" ]; }   # the hostapd hotspot is running (its SSID is in the file)
 
 # What the Pi's Wi-Fi chip needs for a hotspot: WPA2 (RSN) with CCMP only, no protected management frames,
@@ -64,17 +87,19 @@ checks() {
     local ok=1 c
     [ -n "$PASS" ] || [ "${1:-}" = open ] || { log "PROBLEM: no PHONE_AP_PASSWORD in $CONF (carhud update makes one)"; ok=0; }
     [ ${#PASS} -ge 8 ] || [ "${1:-}" = open ] || { log "PROBLEM: the hotspot password must be at least 8 characters"; ok=0; }
+    [ ${#PASS} -le 63 ] || [ "${1:-}" = open ] || { log "PROBLEM: the hotspot password must be at most 63 characters"; ok=0; }
     [ "$NO_HOSTAPD" = 1 ] && log "note: hostapd isn't installed (carhud update installs it), using NetworkManager's hotspot, which phones may refuse"
     [ "$BACKEND" = hostapd ] || has_con "$CON" || [ "${1:-}" = open ] || { log "PROBLEM: no hotspot profile '$CON' (run: carhud update, and check PHONE_AP isn't off)"; ok=0; }
     command -v dnsmasq >/dev/null || [ -x /usr/sbin/dnsmasq ] || { log "PROBLEM: dnsmasq is missing; the hotspot needs it to hand out addresses (sudo apt install dnsmasq-base)"; ok=0; }
-    c=$(country)
-    if [ -z "$c" ] || [ "$c" = 00 ]; then log "PROBLEM: no Wi-Fi country set (sudo raspi-config → Localisation Options → WLAN Country)"; ok=0; fi
-    if rfkill list wifi 2>/dev/null | grep -q 'Soft blocked: yes'; then log "PROBLEM: Wi-Fi is blocked (sudo rfkill unblock wifi)"; ok=0; fi
+    use_country; c=$(country)
+    if [ -z "$c" ]; then log "PROBLEM: no Wi-Fi country known (set PHONE_AP_COUNTRY=CA, or yours, in $CONF)"; ok=0; fi
+    if rfkill list wifi 2>/dev/null | grep -q 'Soft blocked: yes'; then log "PROBLEM: Wi-Fi is switched off (sudo rfkill unblock wifi)"; ok=0; fi
     [ $ok = 1 ]
 }
 
 # ---- the hostapd hotspot: NetworkManager lets go of the Wi-Fi, hostapd runs it, dnsmasq hands out addresses
 hostapd_start() {   # MODE (open or empty) -> 0 when the hotspot is up
+    rm -f "$RUN/quiet"
     local mode=$1 ssid=$SSID c i
     [ "$mode" = open ] && ssid="$SSID-test"
     c=$(country)
@@ -115,6 +140,7 @@ hostapd_start() {   # MODE (open or empty) -> 0 when the hotspot is up
     return 1
 }
 hostapd_stop() {
+    rm -f "$RUN/quiet"
     systemctl stop carhud-hostapd carhud-dhcp >/dev/null 2>&1
     rm -f "$RUN/hotspot"
     ip addr flush dev "$IF" 2>/dev/null
@@ -122,15 +148,177 @@ hostapd_stop() {
     sleep 2
 }
 
+# to a network by name or number, or else the one from last time; 0 when it's joined
 go_home() {
-    local home; home=$(cat "$STATE/wifi-home" 2>/dev/null)
+    local home=${1:-} i; [ -n "$home" ] || home=$(cat "$STATE/wifi-home" 2>/dev/null)
     hostapd_stop
     nmcli connection down "$TEST" >/dev/null 2>&1; nmcli connection delete "$TEST" >/dev/null 2>&1
     nmcli connection down "$CON" >/dev/null 2>&1
-    if [ -n "$home" ] && has_con "$home" && nmcli --wait 30 connection up "$home" >/dev/null 2>&1; then :
-    else nmcli device connect "$IF" >/dev/null 2>&1; fi
-    sleep 3
-    log "now on: $(active || echo 'nothing yet: the Pi keeps trying')"
+    for i in 1 2 3; do                  # NetworkManager has just got the Wi-Fi back and hasn't seen any networks yet
+        nmcli device wifi rescan ifname "$IF" >/dev/null 2>&1; sleep 4
+        [ -n "$(active)" ] && break
+        [ -n "$home" ] && nmcli --wait 30 connection up "$home" >/dev/null 2>&1 && break
+        nmcli --wait 30 device connect "$IF" >/dev/null 2>&1 && break
+    done
+    sleep 2
+    i=$(active); [ "$i" = "$CON" ] && i=
+    log "now on: ${i:-nothing yet}"
+    [ -n "$i" ]
+}
+
+# starts the hotspot and checks that it's really there; 0 when it is
+start_ap() {   # MODE (open or empty)
+    local mode=${1:-} since; since=$(date '+%F %T')
+    checks "$mode" || { log "not starting: fix the problem above"; return 1; }
+    # NetworkManager's own hotspot profile must not start by itself alongside
+    has_con "$CON" && nmcli connection modify "$CON" connection.autoconnect no >/dev/null 2>&1
+    ap_on && hostapd_stop
+    nmcli connection down "$CON" >/dev/null 2>&1; nmcli connection down "$TEST" >/dev/null 2>&1
+    if hostapd_start "$mode"; then
+        log "hotspot ON (hostapd): \"$(cat "$RUN/hotspot")\" on channel $CH, $([ "$mode" = open ] && echo 'no password' || echo 'with its password'), the Pi is http://10.42.0.1/"
+        systemctl stop carhud-wifi-joins >/dev/null 2>&1; systemd-run --quiet --collect --unit=carhud-wifi-joins "$SELF" _joins
+        return 0
+    fi
+    log "hotspot FAILED. What hostapd said:"
+    journalctl -u carhud-hostapd --since "$since" --no-pager -o cat 2>/dev/null | tail -n 25 | sed 's/^/    /' >> "$LOG"
+    dmesg 2>/dev/null | grep -i brcmf | tail -n 5 | sed 's/^/    kernel: /' >> "$LOG"
+    return 1
+}
+
+# ---- the watcher
+# the networks the Pi knows and may join by itself: number, hidden or not, name
+known() {
+    local u v
+    nmcli -t -f UUID,TYPE connection show | awk -F: '$2 ~ /wireless/ {print $1}' | while read -r u; do
+        mapfile -t v < <(nmcli -e no -g connection.id,connection.autoconnect,802-11-wireless.mode,802-11-wireless.hidden,802-11-wireless.ssid connection show "$u" 2>/dev/null)
+        [ "${v[0]:-}" = "$CON" ] || [ "${v[0]:-}" = "$TEST" ] || [ "${v[1]:-}" != yes ] || [ "${v[2]:-}" = ap ] || [ -z "${v[4]:-}" ] || printf '%s\t%s\t%s\n' "$u" "${v[3]:-no}" "${v[4]}"
+    done
+}
+# is a known network around, strongly enough to use? prints its number. 1: no, 2: this chip couldn't look
+see_home() {   # extra words for iw (ap-force: look while the hotspot runs)
+    local list out args=() u h s sig name
+    list=$(known); [ -n "$list" ] || return 1
+    while IFS=$'\t' read -r u h s; do [ "$h" = yes ] && args+=(ssid "$s"); done <<< "$list"
+    [ ${#args[@]} -gt 0 ] && args=(ssid "" "${args[@]}")
+    out=$(timeout 20 iw dev "$IF" scan $1 "${args[@]}" 2>/dev/null) || return 2
+    out=$(printf '%s\n' "$out" | awk '/^[ \t]*signal:/ {s=int($2)} /^[ \t]*SSID: / {sub(/^[ \t]*SSID: /, ""); print s "\t" $0}' | sort -rn)
+    while IFS=$'\t' read -r sig name; do
+        [ -n "$name" ] && [ "$sig" -ge -80 ] || continue
+        name=$(printf '%b' "$name")
+        while IFS=$'\t' read -r u h s; do [ "$s" = "$name" ] && { echo "$u"; return 0; }; done <<< "$list"
+    done <<< "$out"
+    return 1
+}
+# Wi-Fi and Bluetooth share one chip and one antenna. While a phone is connected over Bluetooth, looking for networks
+# and restarting the hotspot can cost it that connection: do as little as possible then
+bt_busy() { compgen -G "${CARHUD_BTSYS:-/sys/class/bluetooth}/hci*:*" >/dev/null; }
+# is the RallyHUD app itself on Bluetooth, and is the car moving? Another phone with music doesn't count: it may need the
+# hotspot. Prints "app moving", "app still", "none", or nothing when the HUD isn't answering
+app_link() {
+    local j; bt_busy || { echo none; return; }
+    j=$(curl -s -m 2 "http://127.0.0.1:$(p=$(conf_get HUD_PORT); echo "${p:-8078}")/api/phone/link" 2>/dev/null)
+    case "$j" in *'"app":true'*'"moving":true'*) echo 'app moving';; *'"app":true'*) echo 'app still';; *'"app":false'*) echo none;; esac
+}
+quiet() { [ -f "$RUN/quiet" ]; }
+# Wi-Fi off altogether: no hotspot, and NetworkManager doesn't look for networks either
+go_quiet() {
+    systemctl stop carhud-hostapd carhud-dhcp >/dev/null 2>&1; rm -f "$RUN/hotspot"
+    nmcli device set "$IF" managed no >/dev/null 2>&1; ip addr flush dev "$IF" 2>/dev/null; ip link set "$IF" down 2>/dev/null
+    touch "$RUN/quiet"; GONE=; MUTE=; PEEK=$(( $(now) + 300 )); log "the app is on Bluetooth: Wi-Fi rests"
+}
+# while it rests. Bluetooth gone for two minutes: Wi-Fi is the way in again. Standing still: a look for home every 5 minutes
+rest() {
+    local t=$1 mode=$2 a u why=
+    a=$(app_link); case "$a" in app*) GONE=; MUTE=;; none) GONE=${GONE:-$t}; MUTE=;; *) MUTE=${MUTE:-$t};; esac
+    if [ "$mode" != auto ] || [ "$(conf_get PHONE_AP_REST)" = 0 ]; then why="the settings changed"
+    elif [ -n "$GONE" ] && [ $((t - GONE)) -ge 120 ]; then why="the app has been off Bluetooth for 2 minutes"
+    elif [ -n "$MUTE" ] && [ $((t - MUTE)) -ge 300 ]; then why="the HUD hasn't answered for 5 minutes"
+    elif [ "$a" != 'app still' ] || [ "$t" -lt "${PEEK:-0}" ]; then return; fi       # just gone: the phone is trying to get back in, so nothing on the air
+    PEEK=$((t + 300)); ip link set "$IF" up 2>/dev/null; sleep 1
+    if u=$(see_home ""); then log "a known Wi-Fi network is here: joining it"; go_home "$u" && { FAILS=0; LOST=; return; }; why=${why:-"couldn't join it"}; fi
+    if [ -z "$why" ]; then ip link set "$IF" down 2>/dev/null; return; fi
+    log "$why: Wi-Fi on again"; if [ "$mode" = off ]; then hostapd_stop; else ap_again; fi
+}
+# the Bluetooth chip stopped answering the Pi: only starting its driver again helps
+bt_unstick() {
+    local t d=/sys/bus/serial/drivers/hci_uart_bcm p; t=$(now)
+    [ "$t" -ge "${BTLOOK:-0}" ] || return 0
+    BTLOOK=$((t + 30))
+    journalctl -k -o cat --no-pager --since "-35 s" 2>/dev/null | grep -qE 'Bluetooth: hci[0-9]+:? .*(tx timeout|hardware error)' || return 0
+    [ "$t" -ge "${BTNEXT:-0}" ] || return 0
+    BTNEXT=$((t + 180)); log "the Bluetooth chip stopped answering: starting it again"
+    p=$(ls "$d" 2>/dev/null | grep -m1 '^serial')
+    if [ -n "$p" ]; then echo "$p" > "$d/unbind"; sleep 2; echo "$p" > "$d/bind"
+    elif systemctl cat hciuart >/dev/null 2>&1; then systemctl restart hciuart; fi
+}
+guests() { iw dev "$IF" station dump 2>/dev/null | grep -c '^Station'; }
+
+LOST=; TRY=0; FAILS=0; LOOK=0; BLIND=0; SEEN=; WAIT=45; LINKED=; GONE=; MUTE=; PEEK=0
+ap_again() {   # start the hotspot; after a failure, wait longer each time
+    if start_ap; then FAILS=0; LOST=; LOOK=$(( $(now) + 60 )); return 0; fi
+    hostapd_stop; FAILS=$((FAILS + 1)); TRY=$(( $(now) + (FAILS > 4 ? 300 : 30 * FAILS) )); log "trying again in $((TRY - $(now))) seconds"
+    return 1
+}
+watch_once() {
+    local mode t u rc con
+    IF=$(wifi_if); [ -n "$IF" ] || { [ "${NOIF:-}" = 1 ] || log "waiting for the Wi-Fi to show up"; NOIF=1; return; }; NOIF=
+    mode=$(conf_get PHONE_AP); mode=${mode:-auto}; t=$(now)
+    if quiet && lock -n; then rest "$t" "$mode"; unlock; return; fi
+    [ "$mode" = off ] && return
+    [ -f "$RUN/manual" ] && return                      # a hotspot you started yourself stays until you end it
+    lock -n || return
+    if ap_on; then
+        if ! systemctl is-active --quiet carhud-hostapd || ! systemctl is-active --quiet carhud-dhcp; then
+            if [ "$t" -ge "$TRY" ] && { [ $FAILS -lt 2 ] || ! bt_busy; }; then log "the hotspot stopped: starting it again"; TRY=$((t + 60)); ap_again; fi
+            unlock; return
+        fi
+        if [ "$mode" = auto ] && [ "$(conf_get PHONE_AP_REST)" != 0 ]; then
+            # the app has been on Bluetooth for half a minute and nobody uses the hotspot
+            case "$(app_link)" in app*) LINKED=${LINKED:-$t};; none) LINKED=;; esac
+            if [ -n "$LINKED" ] && [ $((t - LINKED)) -ge 30 ] && [ "$(guests)" = 0 ]; then LINKED=; go_quiet; unlock; return; fi
+        fi
+        if [ "$mode" = on ] || [ "$t" -lt "$LOOK" ]; then unlock; return; fi
+        # with Bluetooth in use: one short look every 10 minutes, and the hotspot stays on
+        if bt_busy; then
+            if [ "$t" -lt "${CALM:-0}" ]; then unlock; return; fi
+            [ -n "${CALM:-}" ] || { CALM=$((t + 600)); unlock; return; }
+            CALM=$((t + 600)); log "looking for home Wi-Fi (every 10 minutes while Bluetooth is in use)"
+        else CALM=; fi
+        LOOK=$((t + 60)); u=$(see_home ap-force); rc=$?
+        if [ $rc = 2 ] && bt_busy; then unlock; return
+        elif [ $rc = 2 ]; then
+            # busy, or it can't look and be a hotspot at once. After three times: stop the hotspot for a moment, if nobody uses it
+            BLIND=$((BLIND + 1))
+            if [ $BLIND -lt 3 ] || [ "$(guests)" != 0 ]; then unlock; return; fi
+            LOOK=$((t + 300)); systemctl stop carhud-hostapd carhud-dhcp >/dev/null 2>&1; ip link set "$IF" up 2>/dev/null; sleep 1
+            u=$(see_home ""); rc=$?
+            if [ $rc != 0 ]; then ap_again; LOOK=$((t + 300)); unlock; return; fi
+        else BLIND=0; fi
+        if [ $rc != 0 ]; then SEEN=; unlock; return; fi
+        # somebody is on the hotspot: let them finish, but not for ever (a phone that joins by itself would keep the Pi off home Wi-Fi)
+        SEEN=${SEEN:-$t}; if [ "$(guests)" != 0 ] && [ $((t - SEEN)) -lt 300 ]; then unlock; return; fi
+        SEEN=; log "a known Wi-Fi network is back: switching to it"
+        if go_home "$u"; then FAILS=0; LOST=
+        else log "couldn't join it: hotspot back on, next look in 5 minutes"; ap_again; LOOK=$(( $(now) + 300 )); fi
+        unlock; return
+    fi
+    con=$(active)
+    if [ -n "$con" ] && [ "$con" != "$CON" ] && [ "$con" != "$TEST" ]; then
+        [ "$con" = "$(cat "$STATE/wifi-home" 2>/dev/null)" ] || echo "$con" > "$STATE/wifi-home"
+        [ "${ON:-}" = "$con" ] || { log "on \"$con\""; use_country; }; ON=$con
+        LOST=; FAILS=0; TRY=0; WAIT=45
+        if [ "$mode" != on ]; then unlock; return; fi
+    fi
+    LOST=${LOST:-$t}
+    # give NetworkManager time to join or come back by itself; twice that when it's busy joining
+    if [ "$mode" != on ]; then
+        if [ $((t - LOST)) -lt $WAIT ] || { [ $((t - LOST)) -lt $((WAIT * 2)) ] && trying; }; then unlock; return; fi
+    fi
+    if [ "$t" -lt "$TRY" ]; then unlock; return; fi
+    if [ "$mode" = auto ] && [ "$(conf_get PHONE_AP_REST)" != 0 ]; then case "$(app_link)" in app*) ON=; go_quiet; unlock; return;; esac; fi
+    if [ $FAILS -ge 2 ] && bt_busy; then TRY=$((t + 60)); unlock; return; fi       # it keeps failing: not at Bluetooth's cost
+    ON=; log "$([ "$mode" = on ] && echo 'PHONE_AP=on' || echo 'no known Wi-Fi around'): starting the hotspot"
+    ap_again; unlock
 }
 
 # phones joining the hotspot: the Wi-Fi side (accepted, wrong password...) and the address they get
@@ -159,6 +347,7 @@ case "${1:-status}" in
         echo "Wi-Fi device: $IF   now on: $(active || echo nothing)   mode: $(iw dev "$IF" info 2>/dev/null | awk '/type/ {print $2}')"
         echo "country: $(country || true)   PHONE_AP=$(conf_get PHONE_AP)   channel $CH   runs on: $BACKEND"
         if [ "$BACKEND" = hostapd ]; then
+            if quiet; then echo "Wi-Fi: resting, because the app is on Bluetooth (PHONE_AP_REST=0 in $CONF turns this off)"; fi
             if ap_on; then echo "hotspot ON: \"$(cat "$RUN/hotspot")\"   password: $PASS   (hostapd $(systemctl is-active carhud-hostapd), addresses $(systemctl is-active carhud-dhcp))"
             else echo "hotspot: off   name \"$SSID\"   password: $PASS"; fi
             echo "security: WPA2-Personal (PSK), AES (CCMP), PMF off"
@@ -170,7 +359,8 @@ case "${1:-status}" in
             echo "hotspot profile: missing (carhud update makes it)"
         fi
         systemctl list-timers carhud-wifi-return.timer --no-pager 2>/dev/null | grep -q carhud-wifi-return && echo "back to home Wi-Fi: $(systemctl show carhud-wifi-return.timer -p NextElapseUSecRealtime --value)"
-        echo "home network to return to: $(cat "$STATE/wifi-home" 2>/dev/null || echo 'not recorded')"
+        echo "networks the Pi joins by itself: $(known | cut -f3 | paste -sd, | sed 's/,/, /g')"
+        echo "switching by itself: $(if [ -f "$RUN/manual" ]; then echo 'paused: you started the hotspot yourself (carhud wifi home ends it)'; elif systemctl is-active --quiet carhud-wifi-auto; then echo yes; else echo 'NO, not running (carhud update sets it up)'; fi)"
         ap_on && { echo; echo "phones on the hotspot:"; iw dev "$IF" station dump 2>/dev/null | awk '/^Station/ {print "  " $2}'; }
         [ -f "$LOG" ] && { echo; echo "last log lines:"; tail -n 10 "$LOG"; }
         ;;
@@ -180,14 +370,15 @@ case "${1:-status}" in
     home)
         systemctl stop carhud-wifi-return.timer carhud-wifi-switch.service >/dev/null 2>&1
         log "back to home Wi-Fi ($(cat "$STATE/wifi-home" 2>/dev/null || echo 'the best known network'))"
-        go_home
+        lock; rm -f "$RUN/manual"; go_home; unlock
         ;;
     hotspot)
         MIN=${2:-0}; MODE=${3:-}
         [ "$MIN" = open ] && { MIN=0; MODE=open; }
         case "$MIN" in ''|*[!0-9]*) echo "minutes must be a number"; exit 1;; esac
-        now=$(active || true)
-        ap_on || { [ -n "$now" ] && [ "$now" != "$CON" ] && [ "$now" != "$TEST" ] && echo "$now" > "$STATE/wifi-home"; }
+        touch "$RUN/manual"               # one you start yourself is left alone
+        was=$(active || true)
+        ap_on || { [ -n "$was" ] && [ "$was" != "$CON" ] && [ "$was" != "$TEST" ] && echo "$was" > "$STATE/wifi-home"; }
         systemctl stop carhud-wifi-return.timer carhud-wifi-switch.service >/dev/null 2>&1
         systemctl reset-failed carhud-wifi-return.timer carhud-wifi-return.service carhud-wifi-switch.service >/dev/null 2>&1
         if [ "$MODE" = open ]; then
@@ -204,30 +395,40 @@ case "${1:-status}" in
         echo "If the hotspot doesn't start, the Pi goes back within a minute. Afterwards: carhud wifi log"
         systemd-run --quiet --collect --unit=carhud-wifi-switch "$SELF" _switch "$MIN" "$MODE"
         ;;
+    password)
+        . "$(dirname "$SELF")/wifi-password.sh"
+        wifi_can_ask || { echo "run this in a terminal: it asks for the password"; exit 1; }
+        [ -z "$(wifi_password_problem "$PASS")" ] || PASS=
+        wifi_ask_password "$SSID" "$PASS" || exit 1
+        [ -n "$WIFI_NEW" ] || [ -n "$PASS" ] || WIFI_NEW=$(tr -dc 'a-km-z2-9' < /dev/urandom | head -c 10)
+        touch "$STATE/wifi-asked"
+        if [ -z "$WIFI_NEW" ] || [ "$WIFI_NEW" = "$PASS" ]; then echo "Kept as it was."; exit 0; fi
+        wifi_save_password "$CONF" "$WIFI_NEW" || { echo "couldn't write $CONF"; exit 1; }
+        has_con "$CON" && nmcli connection modify "$CON" 802-11-wireless-security.psk "$WIFI_NEW" >/dev/null 2>&1
+        log "the hotspot has a new password"
+        echo "Saved. \"$SSID\" now uses: $WIFI_NEW"
+        echo "Phones and laptops that know the old one: forget \"$SSID\" there and join again."
+        # the watcher read the old one when it started; the hotspot itself, if it's on, starts again with the new one
+        systemctl is-active --quiet carhud-wifi-auto && systemctl restart carhud-wifi-auto
+        if ap_on && [ "$(cat "$RUN/hotspot")" = "$SSID" ]; then
+            echo "The hotspot restarts now. If you're connected through it, this drops: join again with the new password."
+            systemd-run --quiet --collect --on-active=2 --unit=carhud-wifi-renew "$SELF" _renew
+        fi
+        ;;
+    _renew)
+        lock; start_ap || rm -f "$RUN/hotspot" "$RUN/manual"; unlock
+        ;;
     _switch)
         MIN=${2:-0}; MODE=${3:-}
         PROFILE=$CON; [ "$MODE" = open ] && PROFILE=$TEST
         SINCE=$(date '+%F %T')
         log "---- starting the ${MODE:+open test }hotspot on $IF (was on: $(cat "$STATE/wifi-home" 2>/dev/null || echo '?'), country $(country || echo '?'))"
-        if ! checks "$MODE"; then log "not starting: fix the problem above"; exit 1; fi
+        lock
         if [ "$BACKEND" = hostapd ]; then
-            # NetworkManager's own hotspot profile must not start by itself alongside
-            has_con "$CON" && nmcli connection modify "$CON" connection.autoconnect no >/dev/null 2>&1
-            ap_on && hostapd_stop
-            nmcli connection down "$CON" >/dev/null 2>&1; nmcli connection down "$TEST" >/dev/null 2>&1
-            if hostapd_start "$MODE"; then
-                log "hotspot ON (hostapd): \"$(cat "$RUN/hotspot")\" on channel $CH, $([ "$MODE" = open ] && echo 'no password' || echo "WPA2 password $PASS"), the Pi is http://10.42.0.1/"
-                w=$MIN; { [ "$w" -eq 0 ] || [ "$w" -gt 30 ]; } && w=30
-                watch_joins "$w"
-            else
-                log "hotspot FAILED. What hostapd said:"
-                journalctl -u carhud-hostapd --since "$SINCE" --no-pager -o cat 2>/dev/null | tail -n 25 | sed 's/^/    /' >> "$LOG"
-                dmesg 2>/dev/null | grep -i brcmf | tail -n 5 | sed 's/^/    kernel: /' >> "$LOG"
-                systemctl stop carhud-wifi-return.timer >/dev/null 2>&1
-                go_home
-            fi
+            if ! start_ap "$MODE"; then systemctl stop carhud-wifi-return.timer >/dev/null 2>&1; rm -f "$RUN/manual"; go_home; fi
             exit 0
         fi
+        if ! checks "$MODE"; then log "not starting: fix the problem above"; rm -f "$RUN/manual"; exit 1; fi
         if [ "$MODE" = open ]; then make_test; else out=$(fix_profile); [ -n "$out" ] && log "profile: $out"; fi
         out=$(nmcli --wait 30 connection up "$PROFILE" 2>&1); rc=$?
         log "nmcli: $out"
@@ -235,7 +436,7 @@ case "${1:-status}" in
         if [ $rc = 0 ] && [ "$(active)" = "$PROFILE" ] && iw dev "$IF" info 2>/dev/null | grep -q 'type AP'; then
             log "hotspot ON: \"$(nmcli -g 802-11-wireless.ssid connection show "$PROFILE")\" on channel $(iw dev "$IF" info | awk '/channel/ {print $2; exit}'), $([ "$MODE" = open ] && echo 'no password' || echo "password $PASS"), the Pi is http://10.42.0.1/"
             # note each phone's attempt to join while it runs (up to 30 min)
-            w=$MIN; { [ "$w" -eq 0 ] || [ "$w" -gt 30 ]; } && w=30
+            unlock; w=$MIN; { [ "$w" -eq 0 ] || [ "$w" -gt 30 ]; } && w=30
             watch_joins "$w"
         else
             log "hotspot FAILED. What NetworkManager and the Wi-Fi driver said:"
@@ -243,23 +444,19 @@ case "${1:-status}" in
                 | grep -iE "$PROFILE|$IF|ap mode|supplicant|dnsmasq|fail|error|denied|reason|country|regdom" | tail -n 30 | sed 's/^/    /' >> "$LOG"
             dmesg 2>/dev/null | grep -i brcmf | tail -n 5 | sed 's/^/    kernel: /' >> "$LOG"
             systemctl stop carhud-wifi-return.timer >/dev/null 2>&1
-            go_home
+            rm -f "$RUN/manual"; go_home
         fi
         ;;
-    auto)
-        # at boot (carhud-wifi-auto.service): PHONE_AP=on starts the hotspot; auto starts it when no known
-        # Wi-Fi network has connected within a minute; off does nothing
-        mode=$(conf_get PHONE_AP); mode=${mode:-auto}
-        [ "$BACKEND" = hostapd ] || exit 0          # NetworkManager's profile does this by itself
-        case "$mode" in
-            on) log "boot: PHONE_AP=on, starting the hotspot"; exec "$SELF" hotspot 0;;
-            auto)
-                for i in $(seq 1 60); do [ -n "$(active)" ] && { log "boot: on $(active), no hotspot needed"; exit 0; }; sleep 1; done
-                log "boot: no known Wi-Fi within a minute (PHONE_AP=auto), starting the hotspot"
-                exec "$SELF" hotspot 0;;
-            *) exit 0;;
-        esac
+    _joins)
+        watch_joins 100000
+        ;;
+    watch|auto)
+        [ "$BACKEND" = hostapd ] || exec sleep infinity          # NetworkManager's profile does this by itself, without looking for home again
+        # after a restart in the middle of a switch: the Wi-Fi may still be nobody's
+        if ! ap_on; then IF=$(wifi_if); [ -n "$IF" ] && nmcli device set "$IF" managed yes >/dev/null 2>&1; fi
+        log "watching the Wi-Fi (PHONE_AP=$(conf_get PHONE_AP))"
+        while :; do bt_unstick; watch_once; sleep 5; done
         ;;
     *)
-        echo "usage: carhud-wifi hotspot [minutes] [open] | home | status | log | auto"; exit 1;;
+        echo "usage: carhud-wifi hotspot [minutes] [open] | home | password | status | log | watch"; exit 1;;
 esac

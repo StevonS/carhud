@@ -1,0 +1,37 @@
+#!/bin/bash
+# The one thing the HUD may do as root without a password: an update started from the phone.
+# install.sh puts a copy owned by root in /usr/local/sbin, and /etc/sudoers.d/carhud-phone-update allows that copy only.
+# It takes no address and no command: it always updates this checkout from where it was cloned from.
+# PHONE_UPDATES=0 in /etc/carhud.conf and `carhud update` take the permission away again.
+#
+#   carhud-apply start [phone's time in seconds] [phone|direct]     carhud-apply reboot
+set -u
+U='@USER@' DIR='@DIR@' STATE=/var/lib/carhud/phone-update LOG=/var/log/carhud-phone-update.log
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+say() { printf '%s\n%s\n' "$1" "${2:-}" > "$STATE.new"; chmod 644 "$STATE.new"; mv "$STATE.new" "$STATE"; }
+case "${1:-}" in
+    start)
+        systemctl is-active --quiet carhud-update.service && exit 0
+        # the Pi has no clock of its own, and https needs the date to be about right
+        T=${2:-0}; VIA=${3:-direct}
+        if [[ $T =~ ^[0-9]{10}$ ]] && [ "$T" -gt $(( $(date +%s) + 60 )) ] && [ ! -e /run/systemd/timesync/synchronized ]; then date -s "@$T" >/dev/null; fi
+        [ "$VIA" = phone ] || VIA=direct
+        say fetching; exec systemd-run --collect --quiet --unit=carhud-update "$0" run "$VIA" ;;
+    run)
+        exec > "$LOG" 2>&1 < /dev/null; chmod 644 "$LOG"
+        for n in 1 2 3 4; do
+            runuser -u "$U" -- env HOME="$(getent passwd "$U" | cut -d: -f6)" "$DIR/system/carhud-update" --fetch "$2"; RC=$?
+            case $RC in 0|3|5|6) break ;; esac
+            echo "try $n didn't work"; sleep $((n * 5))
+        done
+        case $RC in
+            0) say installing; echo; SUDO_USER="$U" bash "$DIR/install.sh" --update; RC=$?
+               if [ $RC = 0 ]; then say done; else say failed "The new version is on the Pi, but installing it stopped half way. Try again."; fi ;;
+            3) say done "It already had the newest version." ;;
+            5) say failed "This update needs bigger downloads than Bluetooth can take. Connect the Pi to Wi-Fi and run carhud update once." ;;
+            6) say failed "The HUD's files on the Pi don't come from GitHub, so it can't update them." ;;
+            *) say failed "The download didn't get through. Keep the phone near the Pi and try again." ;;
+        esac ;;
+    reboot) systemctl reboot ;;
+    *) echo "carhud-apply start|reboot"; exit 2 ;;
+esac

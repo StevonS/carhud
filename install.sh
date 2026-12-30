@@ -28,7 +28,19 @@ changed() {   # changed <name> <value>: true when value differs from last time (
     echo "$2" > "$f.new"; return 0
 }
 remember() { [ -f "$STATE/$1.new" ] && mv "$STATE/$1.new" "$STATE/$1"; true; }
+echo unfinished > "$STATE/applied"      # until the last line below: `carhud update` then knows to do it again
 echo "CarHUD $VERSION: $MODE for user '$USER_NAME' from $DIR ($(date))"
+
+# The car Wi-Fi's password: asked first, so the rest can run by itself. An update asks once, if you never chose one
+# shellcheck source=system/wifi-password.sh
+. "$DIR/system/wifi-password.sh"
+conf_get() { { sed -n "s/^$1=//p" "$CONF" 2>/dev/null || true; } | tail -n1 | sed -e 's/\r$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; }
+WIFI_NEW=
+if { [ "$MODE" = install ] || [ ! -f "$STATE/wifi-asked" ]; } && [ "$(conf_get PHONE_AP)" != off ] && wifi_can_ask; then
+    step "The car Wi-Fi's password"
+    NAME=$(conf_get PHONE_AP_SSID); NOW=$(conf_get PHONE_AP_PASSWORD); [ -z "$(wifi_password_problem "$NOW")" ] || NOW=
+    if wifi_ask_password "${NAME:-CarHUD}" "$NOW"; then touch "$STATE/wifi-asked"; fi
+fi
 
 # ---------------------------------------------------------------------------------------------
 step "1/10  System packages"
@@ -58,6 +70,9 @@ step "2/10  SSH, auto-login desktop, Pi settings"
 systemctl enable --now ssh >/dev/null 2>&1 || true
 groupadd -f autologin
 usermod -aG autologin,video,input,plugdev,dialout,audio,bluetooth "$USER_NAME"     # dialout: the OBD-II cable; bluetooth: the phone link
+# the OBD cable's chip (FTDI, CH340, CP210x, Prolific, STM): the HUD may restart its USB connection when it stops reacting
+echo 'SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0403|1a86|10c4|067b|0483", GROUP="plugdev", MODE="0664"' > /etc/udev/rules.d/60-carhud-obd.rules
+udevadm control --reload 2>/dev/null && udevadm trigger --subsystem-match=usb 2>/dev/null || true
 mkdir -p /etc/lightdm/lightdm.conf.d
 cat > /etc/lightdm/lightdm.conf.d/50-carhud.conf <<EOF
 [Seat:*]
@@ -72,6 +87,7 @@ CFG=$BOOT/config.txt
 if [ -f "$CFG" ]; then
     grep -q '^dtoverlay=vc4-kms-v3d' "$CFG" || echo 'dtoverlay=vc4-kms-v3d' >> "$CFG"
     grep -q '^display_auto_detect=1' "$CFG" || echo 'display_auto_detect=1' >> "$CFG"
+    if [ "$(python3 "$DIR/tools/bt_uart.py" "$CFG" "$(tr -d '\0' < /proc/device-tree/model 2>/dev/null || true)")" = changed ]; then touch /run/carhud-reboot; echo "Bluetooth: a slower, steadier line to the chip, from the next restart on"; fi
 fi
 if [ -f /etc/dphys-swapfile ] && ! grep -q '^CONF_SWAPSIZE=1024' /etc/dphys-swapfile; then
     sed -i 's/^#\?CONF_SWAPSIZE=.*/CONF_SWAPSIZE=1024/' /etc/dphys-swapfile
@@ -107,12 +123,11 @@ else:
 open(conf, 'w').write(have)
 PY
 fi
-conf_get() { sed -n "s/^$1=//p" "$CONF" | tail -n1 | sed 's/^"\(.*\)"$/\1/'; }
-EVA_DIR=$(conf_get EVA_DIR); EVA_DIR=${EVA_DIR:-/opt/evahud}
 USER_APPS=$(conf_get USER_APPS_DIR); USER_APPS=${USER_APPS:-$USER_HOME/carhud-apps}
 MEDIA=$(conf_get MEDIA_DIR); MEDIA=${MEDIA:-$USER_HOME/Music}
 
 # ---------------------------------------------------------------------------------------------
+EVA_DIR=$(conf_get EVA_DIR); EVA_DIR=${EVA_DIR:-/opt/evahud}
 step "4/10  HUD project (idrive7-EVAHUD)"
 EVA_URL=https://github.com/PenguinDukeYDAuto/idrive7-EVAHUD.git
 EVA_REF=$(cat "$DIR/eva.ref")
@@ -167,6 +182,15 @@ ln -sf "$DIR/system/carhud-update" /usr/local/bin/carhud-update
 ln -sf "$DIR/system/carhud-wifi" /usr/local/bin/carhud-wifi
 ln -sf "$DIR/system/carhud-audio" /usr/local/bin/carhud-audio
 ln -sf "$DIR/system/carhud-lcd" /usr/local/bin/carhud-lcd
+# updates from the app: a copy that only root can change, and the HUD may run that one thing without a password
+RULE=/etc/sudoers.d/carhud-phone-update
+if [ "$(conf_get PHONE_UPDATES)" != 0 ]; then
+    sed -e "s#@USER@#$USER_NAME#" -e "s#@DIR@#$DIR#" "$DIR/system/carhud-apply" > "$STATE/carhud-apply.new"
+    install -o root -g root -m 755 "$STATE/carhud-apply.new" /usr/local/sbin/carhud-apply; rm -f "$STATE/carhud-apply.new"
+    echo "$USER_NAME ALL=(root) NOPASSWD: /usr/local/sbin/carhud-apply" > "$STATE/sudoers.new"; chmod 440 "$STATE/sudoers.new"
+    if visudo -cqf "$STATE/sudoers.new"; then install -o root -g root -m 440 "$STATE/sudoers.new" "$RULE"; echo "updates from the phone app: allowed"; else echo "WARNING: updates from the phone app are not set up (visudo)"; fi
+    rm -f "$STATE/sudoers.new"
+else rm -f "$RULE" /usr/local/sbin/carhud-apply; echo "updates from the phone app: off (PHONE_UPDATES=0)"; fi
 # a header-pin LCD that's set up needs ffmpeg to get its picture (carhud lcd setup installs it too)
 if grep -qE '^LCD_MODEL=.+' /etc/carhud.conf 2>/dev/null && ! command -v ffmpeg >/dev/null; then
     apt-get install -y --no-install-recommends ffmpeg || echo "WARNING: no ffmpeg: the 3.5\" LCD stays blank (sudo apt install ffmpeg)"
@@ -204,11 +228,13 @@ step "9/10  Phone link: Bluetooth, Wi-Fi hotspot, certificate"
 PHONE_NAME=$(conf_get PHONE_NAME); PHONE_NAME=${PHONE_NAME:-CarHUD}
 # Bluetooth: a car audio device named CarHUD that stays on
 if [ -f /etc/bluetooth/main.conf ]; then
+    BT_WAS=$(sha1sum < /etc/bluetooth/main.conf)
     python3 "$DIR/tools/bt_mainconf.py" /etc/bluetooth/main.conf "$PHONE_NAME"
+    [ "$BT_WAS" = "$(sha1sum < /etc/bluetooth/main.conf)" ] || BT_WAS=
 fi
 rfkill unblock bluetooth 2>/dev/null || true
 systemctl enable bluetooth >/dev/null 2>&1 || true
-systemctl restart bluetooth || echo "WARNING: bluetooth service did not start"
+if [ -z "${BT_WAS:-}" ] || ! systemctl is-active --quiet bluetooth; then systemctl restart bluetooth || echo "WARNING: bluetooth service did not start"; fi
 
 # phone music: bluez-alsa takes the phone's audio and plays it on PHONE_AUDIO_DEVICE
 BA=$(command -v bluealsad || command -v bluealsa || true)
@@ -241,11 +267,20 @@ systemctl enable carhud-audio >/dev/null 2>&1 || true
 # so an SSH session over Wi-Fi stays up. PHONE_AP=auto: used when no known Wi-Fi is in range.
 AP_MODE=$(conf_get PHONE_AP); AP_MODE=${AP_MODE:-auto}
 AP_SSID=$(conf_get PHONE_AP_SSID); AP_SSID=${AP_SSID:-CarHUD}
+if [ -n "$WIFI_NEW" ]; then wifi_save_password "$CONF" "$WIFI_NEW"; echo "hotspot password saved"; fi
 AP_PASS=$(conf_get PHONE_AP_PASSWORD)
 if [ -z "$AP_PASS" ]; then
     AP_PASS=$(tr -dc 'a-km-z2-9' < /dev/urandom | head -c 10 || true)
     if grep -q '^PHONE_AP_PASSWORD=' "$CONF"; then sed -i "s/^PHONE_AP_PASSWORD=.*/PHONE_AP_PASSWORD=$AP_PASS/" "$CONF"; else echo "PHONE_AP_PASSWORD=$AP_PASS" >> "$CONF"; fi
     echo "hotspot password created: $AP_PASS (in $CONF)"
+fi
+# Wi-Fi passwords are 8 to 63 plain characters. One that can't work gets replaced (yours stays in the file, commented
+# out): without a hotspot there's no way in when home Wi-Fi isn't around
+if [ -n "$(wifi_password_problem "$AP_PASS")" ]; then
+    N=${#AP_PASS}; AP_PASS=$(tr -dc 'a-km-z2-9' < /dev/urandom | head -c 10 || true)
+    sed -i 's/^PHONE_AP_PASSWORD=/# not usable: 8 to 63 plain characters. PHONE_AP_PASSWORD=/' "$CONF"; echo "PHONE_AP_PASSWORD=$AP_PASS" >> "$CONF"
+    echo "NOTE: your hotspot password was $N characters long; it has to be 8 to 63 plain letters, digits or symbols."
+    echo "      The hotspot now uses a new one: $AP_PASS   (to choose your own: carhud wifi password)"
 fi
 if command -v nmcli >/dev/null && systemctl is-active --quiet NetworkManager; then
     WIFI_IF=$(nmcli -t -f DEVICE,TYPE device | awk -F: '$2=="wifi"{print $1; exit}')
@@ -258,27 +293,27 @@ if command -v nmcli >/dev/null && systemctl is-active --quiet NetworkManager; th
         PRIO=-100; [ "$AP_MODE" = on ] && PRIO=100
         if nmcli -t -f NAME connection show | grep -qx carhud-ap; then
             # change it in place: deleting it would drop phones connected to it right now
-            nmcli connection modify carhud-ap 802-11-wireless.ssid "$AP_SSID" 802-11-wireless-security.psk "$AP_PASS" connection.autoconnect-priority "$PRIO" $AP_FIX
+            nmcli connection modify carhud-ap 802-11-wireless.ssid "$AP_SSID" 802-11-wireless-security.psk "$AP_PASS" connection.autoconnect-priority "$PRIO" $AP_FIX || echo "WARNING: the Wi-Fi hotspot settings could not be changed (above)"
         else
             nmcli connection add type wifi ifname "$WIFI_IF" con-name carhud-ap autoconnect yes ssid "$AP_SSID" \
                 802-11-wireless.mode ap 802-11-wireless.band bg ipv4.method shared ipv4.addresses 10.42.0.1/24 \
-                802-11-wireless-security.key-mgmt wpa-psk 802-11-wireless-security.psk "$AP_PASS" connection.autoconnect-priority "$PRIO" $AP_FIX >/dev/null
+                802-11-wireless-security.key-mgmt wpa-psk 802-11-wireless-security.psk "$AP_PASS" connection.autoconnect-priority "$PRIO" $AP_FIX >/dev/null || echo "WARNING: the Wi-Fi hotspot could not be made (above)"
         fi
         # the hotspot itself runs on hostapd (carhud-wifi): NetworkManager's profile stays as the fallback only
         AP_BACKEND=$(conf_get PHONE_AP_BACKEND); AP_BACKEND=${AP_BACKEND:-hostapd}
         if [ "$AP_BACKEND" = hostapd ] && command -v hostapd >/dev/null; then
-            nmcli connection modify carhud-ap connection.autoconnect no >/dev/null 2>&1
+            nmcli connection modify carhud-ap connection.autoconnect no >/dev/null 2>&1 || true
             systemctl mask hostapd >/dev/null 2>&1 || true      # Debian's own hostapd service; carhud-wifi runs its own
         else
-            nmcli connection modify carhud-ap connection.autoconnect yes >/dev/null 2>&1
+            nmcli connection modify carhud-ap connection.autoconnect yes >/dev/null 2>&1 || true
         fi
         install -m 644 "$DIR/system/carhud-wifi-auto.service" /etc/systemd/system/carhud-wifi-auto.service
         systemctl daemon-reload; systemctl enable carhud-wifi-auto >/dev/null 2>&1 || true
+        systemctl restart carhud-wifi-auto || echo "WARNING: the Wi-Fi watcher did not start (systemctl status carhud-wifi-auto)"      # leaves the Wi-Fi in use alone
         echo "hotspot \"$AP_SSID\" ready (PHONE_AP=$AP_MODE, runs on $AP_BACKEND)${ACTIVE_AP:+, on now}"
-        if iw reg get 2>/dev/null | awk '/^country/ {print $2; exit}' | grep -q '^00'; then echo "WARNING: no Wi-Fi country set (sudo raspi-config → Localisation Options → WLAN Country): the hotspot can't start"; fi
     else
         [ -z "$ACTIVE_AP" ] && nmcli connection delete carhud-ap >/dev/null 2>&1 || true
-        systemctl disable carhud-wifi-auto >/dev/null 2>&1 || true
+        systemctl disable --now carhud-wifi-auto >/dev/null 2>&1 || true
         echo "hotspot off (PHONE_AP=$AP_MODE)"
     fi
 else
@@ -315,6 +350,7 @@ sed -e "s#@USER@#$USER_NAME#g" -e "s#@DIR@#$DIR#g" "$DIR/system/carhud.service" 
 systemctl daemon-reload
 systemctl enable carhud >/dev/null 2>&1
 systemctl restart carhud
+echo done > "$STATE/applied"
 echo "carhud service (re)started"
 
 # the screens script changed: reopen the screens if the desktop is up
@@ -334,6 +370,10 @@ cat <<EOF
 =====================================================================
  CarHUD $VERSION $( [ "$MODE" = update ] && echo updated || echo installed ).
 EOF
+if [ "$MODE" = update ] && [ -f /run/carhud-reboot ]; then cat <<EOF
+ Restart the Pi once for the Bluetooth change:   sudo reboot
+EOF
+fi
 if [ "$MODE" = install ]; then cat <<EOF
  Reboot to start the desktop and screens:   sudo reboot
 EOF

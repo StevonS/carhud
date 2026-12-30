@@ -10,6 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
+const zlib = require('zlib');
 const { spawn, execFile } = require('child_process');
 
 const config = require('./config');
@@ -17,6 +18,11 @@ const ws = require('./ws');
 const { Renderer, TARGETS } = require('./render');
 const { Streamer } = require('./stream');
 const { Eva } = require('./eva');
+const { GoogleMaps } = require('./gmaps');
+const { Saved } = require('./saved');
+const { Trips } = require('./trips');
+const { Live } = require('./live');
+const { Update } = require('./update');
 const { Elm327 } = require('./obd/elm327');
 const { Derive } = require('./obd/derive');
 const https = require('https');
@@ -31,13 +37,16 @@ const SOCK = path.join(os.tmpdir(), 'carhud-render-' + process.pid + '.sock');
 /* ---------- logging ---------- */
 const logs = [];
 const dataClients = new Set();
+let report = null;
 function log(level, text) {
     const e = { t: 'log', level, time: Date.now(), text };
     logs.push(e); if (logs.length > 600) logs.shift();
     (level === 'error' ? console.error : console.log)(new Date().toTimeString().slice(0, 8) + ' ' + level.padEnd(5) + ' ' + text);
     dataClients.forEach((c) => c.wantsLog && c.send(e));
+    if (report) report.hear(e);
 }
-function broadcast(obj, filter) { const s = JSON.stringify(obj); dataClients.forEach((c) => (!filter || filter(c)) && c.send(s)); }
+const OFTEN = new Set(['values', 'stats', 'phone', 'nav']);      // the next one is about to come: a slow line (Bluetooth) skips these, so it never falls behind
+function broadcast(obj, filter) { const s = JSON.stringify(obj); dataClients.forEach((c) => (!filter || filter(c)) && !(OFTEN.has(obj.t) && c.buffered > 20000) && c.send(s)); }
 
 /* ---------- version ---------- */
 function gitHead(dir) {
@@ -52,11 +61,16 @@ function gitHead(dir) {
 }
 let VERSION = '?';
 try { VERSION = fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim(); } catch (e) { /* none */ }
+// the Android app that goes with this version, so an older one on the phone can say so
+let APP_VERSION = '';
+try { APP_VERSION = fs.readFileSync(path.join(ROOT, 'web', 'phone', 'app-version.txt'), 'utf8').trim(); } catch (e) { /* none */ }
 const BUILD = VERSION + '-' + gitHead(ROOT) + '-' + Date.now().toString(36);    // displays reload when this changes
 
 /* ---------- persistent state ---------- */
 const DATA_DIR = cfg.DATA_DIR;
 fs.mkdirSync(DATA_DIR, { recursive: true });
+report = new (require('./phone/report').Report)(DATA_DIR);
+report.began();
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const MANUAL_DEFAULTS = { rpm: 900, speed: 0, gear: 0, oil: 95, coolant: 90, boost: 0, gLong: 0, gLat: 0, torque: 0, pedal: 0, knock: 0, fuel: 120, afr: 14.7, burn: 8 };
 let saved = {};
@@ -66,12 +80,13 @@ const state = {
     auto: cfg.HUD_SOURCE === 'auto' || !['demo', 'manual', 'obd', 'gps'].includes(cfg.HUD_SOURCE),
     manual: Object.assign({}, MANUAL_DEFAULTS, saved.manual || {}),
     drive: saved.drive === undefined ? null : saved.drive,
+    real: !!saved.real,
 };
 if (!state.auto) state.source = cfg.HUD_SOURCE;
 let saveTimer = null;
 function save() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => fs.writeFile(STATE_FILE, JSON.stringify({ manual: state.manual, drive: state.drive }, null, 1), () => {}), 500);
+    saveTimer = setTimeout(() => fs.writeFile(STATE_FILE, JSON.stringify({ manual: state.manual, drive: state.drive, real: state.real }, null, 1), () => {}), 500);
 }
 
 /* ---------- the HUD app and its renderer ---------- */
@@ -94,7 +109,7 @@ obd.on('log', log);
 function autoPick() {
     if (obd.state === 'live' || obd.state === 'waiting') return 'obd';
     if (phone.gpsFresh()) return 'gps';          // the phone sharing its GPS (or the route simulator)
-    return 'demo';
+    return state.real ? 'gps' : 'demo';           // it has been in a car: then no made-up drive when the phone is away
 }
 function reconsider(why) {
     if (!state.auto) return;
@@ -118,6 +133,7 @@ let lastGpsPush = 0, lastNavSent = '';
 phone.on('log', log);
 phone.on('change', (ps) => {
     broadcast({ t: 'phone', phone: ps }, (c) => c.wantsData);
+    broadcast({ t: 'phone', phone: Object.assign({}, ps, { notifications: undefined, nav: undefined }) }, (c) => c.role === 'phone');
     const nav = navMsg();
     const key = JSON.stringify(nav);
     if (key !== lastNavSent) { lastNavSent = key; broadcast(nav); }
@@ -130,13 +146,59 @@ phone.on('gps', () => {
     const now = Date.now();
     if (state.source === 'gps' && now - lastGpsPush >= 100) { lastGpsPush = now; applySource(); }
 });
-setInterval(() => { if (state.auto && state.source === 'gps' && !phone.gpsFresh()) reconsider('phone GPS stopped'); }, 1000);
+setInterval(() => { if (state.source !== 'gps' || phone.gpsFresh()) return; reconsider('phone GPS stopped'); if (state.source === 'gps') applySource(); /* or the last speed would stay up */ }, 1000);
+/* ---------- trips, live readings and the phone app: shared with the rally HUD (the rally branch) ---------- */
+const LIMITS = { redline: Number(cfg.REDLINE) || 6000, coolantMax: 110, oilMax: 130 };          // what the grades and warnings go by
+const savedRoutes = new Saved(path.join(DATA_DIR, 'routes'));
+/* every drive is recorded: only what the car and the phone really say, never the demo or a pretend drive */
+const trips = cfg.on('TRIP_RECORD') ? new Trips(path.join(DATA_DIR, 'trips'), { log, version: VERSION, limits: () => ({ redline: LIMITS.redline, coolantMax: LIMITS.coolantMax, oilMax: LIMITS.oilMax }), rated: { city: Number(cfg.FUEL_CITY) || 12.7, highway: Number(cfg.FUEL_HIGHWAY) || 9.4, boost: Number(cfg.BOOST_MAX) || null } }) : null;
+const alive = () => report.beat({ app: !!phone.bt.app, obd: obd.state }); setInterval(alive, 20000); setTimeout(alive, 3000);
+/* the car right now, for the app's Live page and Android Auto */
+const live = new Live(); let advice = { at: -1e9, items: [] };
+setInterval(() => {
+    const now = Date.now(), car = obd.state === 'live', o = {}; if (car) Object.keys(obd.values).forEach((k) => { if (now - (obd.stamps[k] || 0) < 20000) o[k] = obd.values[k]; });
+    const speed = car && typeof obdHud.speed === 'number' ? obdHud.speed : phone.gpsFresh() ? phone.gps.speed : null;
+    live.tick(process.uptime(), car, o, car ? obdHud : {}, typeof speed === 'number' ? speed : null);
+}, 1000);
+function liveNow() {
+    if (trips && process.uptime() - advice.at > 300) advice = { at: process.uptime(), items: trips.care().items };
+    const t = trips && trips.state(), r = t && trips.report(), mins = t ? Math.round(t.duration / 60) : 0;
+    return live.now(obd.state, { coolantMax: LIMITS.coolantMax, oilMax: LIMITS.oilMax, redline: LIMITS.redline },
+        t && { km: (t.dist / 1000).toFixed(1), time: mins < 60 ? mins + ' min' : Math.floor(mins / 60) + ' h ' + mins % 60 + ' min', l100: t.fuel !== null && t.dist > 1000 ? t.fuel / t.dist * 1e5 : null, grade: r && r.driving ? r.grade : '' }, advice.items);
+}
+if (trips) trips.ready.then(() => setInterval(() => {
+    const now = Date.now(), fresh = {}, live = obd.state === 'live';
+    if (live) Object.keys(obd.values).forEach((k) => { if (now - (obd.stamps[k] || 0) < 20000) fresh[k] = obd.values[k]; });
+    const g = phone.gpsFresh() && !phone.gps.sim ? phone.gps : null;
+    trips.tick({ live, obd: fresh, hud: live ? obdHud : {}, gps: g, gLong: phone.gLong, gLat: phone.gLat });
+}, 100));
+const tripId = (req) => new URL(req.url, 'http://x').searchParams.get('id') || '';
+const tripApi = (f) => async (req, res) => { if (!trips) return json(res, 400, { error: 'recording is off (TRIP_RECORD=0)' }); try { await f(req, res); } catch (e) { json(res, 400, { error: e.message }); } };
+const update = new Update(ROOT, log);
+/** how fast the car goes, from whatever knows */
+const movingAt = () => Math.max(obd.state === 'live' && obdHud.speed || 0, phone.gpsFresh() && phone.gps.speed || 0);
+let appGpsAt = 0;
+/* Google Maps' next turn, from the app. Whichever was started last wins: Maps, or a route of our own */
+/* a real position or a real car, once: from then on the demo doesn't start by itself any more */
+const isReal = () => { if (!state.real) { state.real = true; save(); reconsider('this is a real car'); } };
+phone.on('gps', () => { if (phone.gps && !phone.gps.sim) isReal(); });
+obd.on('state', (s) => { if (s === 'live') isReal(); });
+const gmaps = new GoogleMaps(); let routeAt = 0, gmapsAt = Date.now();
+phone.on('route', () => { routeAt = Date.now(); broadcast(routeMsg(), (c) => c.wantsData); });
+const google = () => gmaps.active() && (!phone.nav.route || gmaps.began > routeAt);
+function sendNav() { const nav = navMsg(), key = JSON.stringify(nav); if (key !== lastNavSent) { lastNavSent = key; broadcast(nav); } }
+setInterval(() => { const now = Date.now(); if (gmaps.now) { gmaps.drive(movingAt() / 3.6 * (now - gmapsAt) / 1000, obd.state === 'live'); sendNav(); } gmapsAt = now; }, 500);
 /** the small navigation message every screen gets (the HUD draws the next turn from it) */
 function navMsg() {
+    if (google()) {
+        const g = gmaps.turn(), s = g.step || { type: 'continue', modifier: 'straight' };
+        return { t: 'nav', active: true, show: cfg.on('HUD_NAV'), google: true, dest: '', left: gmaps.left() === null ? undefined : gmaps.left(), eta: null, arrived: s.type === 'arrive' && (g.dist || 0) < 30, offRoute: false,
+            next: g.dist === null && !g.step ? null : { index: -1, type: s.type, modifier: s.modifier, exit: s.exit, name: g.name, distance: Math.round(g.dist || 0) } };
+    }
     const n = phone.nav.route ? phone.nav.state() : null;
     if (!n || !n.progress) return { t: 'nav', active: !!n, show: cfg.on('HUD_NAV') };
     const p = n.progress;
-    return { t: 'nav', active: true, show: cfg.on('HUD_NAV'), dest: n.dest && n.dest.name, left: p.left, eta: p.eta, arrived: p.arrived, offRoute: p.offRoute,
+    return { t: 'nav', active: true, show: cfg.on('HUD_NAV'), dest: n.dest && n.dest.name, left: p.left, eta: p.eta, arrived: p.arrived, offRoute: p.offRoute, fixed: !!n.fixed,
         next: p.next && { index: p.next.index, type: p.next.type, modifier: p.next.modifier, name: p.next.name, distance: p.next.distance, text: p.next.text, exit: p.next.exit } };
 }
 function routeMsg() { const n = phone.nav.state(); return { t: 'route', route: n && { dest: n.dest, coords: n.coords, steps: n.steps, distance: n.distance, duration: n.duration } }; }
@@ -191,7 +253,7 @@ function audioInfo(cb) {
 function applySource() {
     if (state.source === 'demo') eva.setSignals('demo');
     else if (state.source === 'manual') eva.setSignals('manual', state.manual);
-    else if (state.source === 'gps') eva.setSignals('manual', phone.hudValues());
+    else if (state.source === 'gps') eva.setSignals('manual', Object.assign(phone.hudValues(), phone.gpsFresh() ? {} : { speed: 0 }));
     else {
         // the car: what it gives; standing still with the engine off until it answers
         const v = Object.assign({ rpm: 0, speed: 0, gear: 0 }, obd.state === 'live' ? obdHud : {});
@@ -228,7 +290,7 @@ setInterval(() => {
 }, 1000);
 
 /* ---------- HTTP ---------- */
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/svg+xml', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.ogg': 'audio/ogg', '.flac': 'audio/flac', '.wav': 'audio/wav', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mkv': 'video/x-matroska' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/svg+xml', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.ogg': 'audio/ogg', '.flac': 'audio/flac', '.wav': 'audio/wav', '.mp4': 'video/mp4', '.webm': 'video/webm', '.apk': 'application/vnd.android.package-archive', '.mkv': 'video/x-matroska' };
 const MEDIA_EXT = /\.(mp3|m4a|aac|ogg|flac|wav|mp4|webm|mkv)$/i;
 
 function isLocal(req) { const a = req.socket.remoteAddress || ''; return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1'; }
@@ -259,11 +321,19 @@ function sendFile(req, res, file, cache) {
 }
 
 function json(res, code, obj) { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); }
+/** the same, zipped: over Bluetooth that's the difference between one second and four */
+function packed(req, res, obj) {
+    if (!/gzip/.test(req.headers['accept-encoding'] || '')) return json(res, 200, obj);
+    zlib.gzip(JSON.stringify(obj), (e, b) => { if (e) return json(res, 200, obj); res.writeHead(200, { 'content-type': 'application/json', 'content-encoding': 'gzip', 'cache-control': 'no-store' }); res.end(b); });
+}
 function body(req) {
     return new Promise((resolve) => {
-        let s = '';
-        req.on('data', (d) => { s += d; if (s.length > 1e5) req.destroy(); });
-        req.on('end', () => { try { resolve(JSON.parse(s || '{}')); } catch (e) { resolve({}); } });
+        const parts = []; let n = 0;
+        req.on('data', (d) => { parts.push(d); n += d.length; if (n > 2e7) req.destroy(); });
+        req.on('end', () => {
+            const b = Buffer.concat(parts), done = (e, x) => { try { resolve(e ? {} : JSON.parse(x.toString('utf8') || '{}')); } catch (err) { resolve({}); } };
+            if (req.headers['content-encoding'] === 'gzip') require('zlib').gunzip(b, { maxOutputLength: 2e7 }, done); else done(null, b);
+        });
     });
 }
 
@@ -331,6 +401,11 @@ function systemInfo(cb) {
     });
 }
 
+/** `carhud wifi password` can change it while we run */
+function apPassword() {
+    try { const m = fs.readFileSync(cfg.file, 'utf8').match(/^PHONE_AP_PASSWORD=(.*)$/gm); if (m) return m[m.length - 1].slice(18).trim().replace(/^(["'])(.*)\1$/, '$2'); } catch (e) { /* no file: what we started with */ }
+    return cfg.PHONE_AP_PASSWORD;
+}
 function runDetached(cmd, args, env) {
     const p = spawn(cmd, args, { detached: true, stdio: 'ignore', env: Object.assign({}, process.env, env || {}) });
     p.on('error', (e) => log('error', cmd + ': ' + e.message));
@@ -340,6 +415,7 @@ function runDetached(cmd, args, env) {
 const UPDATE_LOG = path.join(os.tmpdir(), 'carhud-update.log');
 const routes = {
     'GET /api/state': (req, res) => json(res, 200, stateMsg()),
+    'GET /api/live': (req, res) => json(res, 200, liveNow()),
     'GET /api/values': (req, res) => json(res, 200, { source: state.source, hud: eva.values, obd: obd.values, derived: obdHud, ratio: derive.ratio }),
     'GET /api/obd': (req, res) => json(res, 200, obd.snapshot()),
     /* learning the gear ratios by driving (carhud gears learn) */
@@ -390,7 +466,46 @@ const routes = {
         json(res, 200, { ok: true });
     },
     'POST /api/app/restart': async (req, res) => { const b = await body(req); json(res, 200, { ok: true }); eva.restart(b.rebuild ? 'rebuild requested' : 'restart requested', !!b.rebuild); },
+    /* recorded trips */
+    'GET /api/trips': tripApi(async (req, res) => { await trips.ready; packed(req, res, /[?&]now=1/.test(req.url) ? { now: trips.state(), full: trips.full, rev: trips.revision() } : trips.list()); }),
+    'GET /api/trips/get': tripApi(async (req, res) => packed(req, res, await trips.get(tripId(req)))),
+    'GET /api/trips/csv': tripApi(async (req, res) => { const b = await trips.csv(tripId(req)); res.writeHead(200, { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="trip-' + tripId(req) + '.csv"' }); res.end(b); }),
+    'GET /api/trips/gpx': tripApi(async (req, res) => { const b = await trips.gpx(tripId(req)); res.writeHead(200, { 'content-type': 'application/gpx+xml', 'content-disposition': 'attachment; filename="trip-' + tripId(req) + '.gpx"' }); res.end(b); }),
+    'POST /api/trips/rename': tripApi(async (req, res) => { const b = await body(req); trips.rename(b.id, b.name); json(res, 200, {}); }),
+    'POST /api/trips/delete': tripApi(async (req, res) => { const b = await body(req); trips.remove(b.id); json(res, 200, {}); }),
+    'POST /api/trips/end': tripApi(async (req, res) => json(res, 200, { saved: !!(await trips.end()) })),
+    'GET /api/trips/report': tripApi(async (req, res) => { await trips.ready; json(res, 200, trips.report() || {}); }),
+    'GET /api/trips/care': tripApi(async (req, res) => { await trips.ready; json(res, 200, trips.care()); }),
+    'POST /api/trips/baseline': tripApi(async (req, res) => { trips.baseline(); log('info', 'trips: a new normal starts here'); json(res, 200, {}); }),
+    'POST /api/trips/clock': tripApi(async (req, res) => { const b = await body(req); trips.clock(b.time); json(res, 200, {}); }),
+    /* where the phone was while the line was down: into the trips' gaps */
+    'POST /api/phone/track': tripApi(async (req, res) => { const b = await body(req); await trips.ready; if (b.now) trips.clock(b.now); const r = await trips.fill(b.fixes); if (r.filled) log('info', 'trips: ' + r.filled + ' missing seconds of the way filled in'); json(res, 200, r); }),
+    /* the phone's Drive screen, and what the app asks first. No pages: this HUD changes its screens by itself */
+    'GET /api/drive': (req, res) => {
+        const l = liveNow(), v = eva.values || {}, n = navMsg(), car = obd.state === 'live', tip = l.tips.find((t) => t.level === 'act' || t.level === 'watch' || t.level === 'cold'), num = (x, d) => (typeof x === 'number' && isFinite(x) ? Math.round(x * 10 ** d) / 10 ** d : null);
+        packed(req, res, { page: '', pages: [], demo: state.source === 'demo', speed: car && typeof obdHud.speed === 'number' ? num(obdHud.speed, 0) : phone.gpsFresh() ? num(phone.gps.speed, 0) : null, rpm: car ? num(v.rpm, 0) : null, redline: LIMITS.redline, boost: car ? num(obdHud.boost, 2) : null, coolant: car ? num(obdHud.coolant, 0) : null, oil: car ? num(obdHud.oil, 0) : null, car,
+            turn: n.next ? { dist: n.next.distance, step: { type: n.next.type, modifier: n.next.modifier }, name: n.next.name } : null, left: n.left === undefined ? null : n.left, eta: n.eta || null, etaText: '', offRoute: !!n.offRoute, notes: [], tip: tip || null, trip: l.trip });
+    },
+    'GET /api/rally': (req, res) => json(res, 200, { page: '', voice: false, pages: [], hudVersion: VERSION, appVersion: APP_VERSION }),
+    /* updates from the app: over Bluetooth only (bt_link.py asks from this machine itself) */
+    'GET /api/phone/update': (req, res) => json(res, 200, Object.assign(update.state(), { version: VERSION, moving: movingAt() > 3 })),
+    'POST /api/phone/update': async (req, res) => {
+        if (!isLocal(req) && !cfg.on('ALLOW_LAN_SYSTEM')) return json(res, 403, { error: 'Connect over Bluetooth to update the HUD.' });
+        const b = await body(req); if (movingAt() > 3) return json(res, 200, { error: 'Park first: the HUD goes dark for a moment.' });
+        if (b.action === 'reboot') { update.reboot(); return json(res, 200, {}); }
+        try { json(res, 200, await update.start(b.time, b.via)); } catch (e) { json(res, 200, { error: e.message }); }
+    },
+    /* saved routes */
+    'GET /api/routes': (req, res) => json(res, 200, savedRoutes.list()),
+    'POST /api/routes/save': async (req, res) => { const b = await body(req); try { json(res, 200, savedRoutes.save(b.name, b.route || phone.nav.route)); } catch (e) { json(res, 400, { error: e.message }); } },
+    'POST /api/routes/load': async (req, res) => {
+        const b = await body(req);
+        try { const r = savedRoutes.load(b.id); phone.setRoute(b.reverse ? savedRoutes.reversed(r) : r); json(res, 200, { ok: true }); } catch (e) { json(res, 400, { error: e.message }); }
+    },
+    'POST /api/routes/delete': async (req, res) => { const b = await body(req); try { savedRoutes.remove(b.id); json(res, 200, {}); } catch (e) { json(res, 400, { error: e.message }); } },
     'POST /api/obd/reconnect': (req, res) => { obd.reconnect(); json(res, 200, { ok: true }); },
+    'GET /api/phone/report': async (req, res) => json(res, 200, { text: await report.text(VERSION, !!phone.bt.app, obd.state + (obd.detail ? ' (' + obd.detail + ')' : '') + (obd.info.volts ? ', ' + obd.info.volts + ' V' : '')) }),
+    'GET /api/phone/link': (req, res) => json(res, 200, { app: !!phone.bt.app, moving: movingAt() > 3 }),
     'GET /api/phone': (req, res) => json(res, 200, Object.assign(phone.state(), { route: routeMsg().route, config: phoneConfig() })),
     'POST /api/phone/discoverable': async (req, res) => {
         const b = await body(req);
@@ -407,12 +522,24 @@ const routes = {
     'POST /api/phone/forget': async (req, res) => { const b = await body(req); json(res, phone.send({ t: 'forget', address: b.address }) ? 200 : 503, {}); },
     'POST /api/phone/notification': async (req, res) => { const b = await body(req); json(res, phone.send({ t: 'notif-action', uid: b.uid, positive: !!b.positive }) ? 200 : 503, {}); },
     'POST /api/phone/notifications/clear': (req, res) => { phone.notifications = []; phone.changed(); json(res, 200, {}); },
-    'POST /api/phone/gps': async (req, res) => { const b = await body(req); json(res, phone.fix(b) ? 200 : 400, {}); },
+    'POST /api/phone/gps': async (req, res) => {
+        const b = await body(req), ok = phone.fix(b);
+        if (ok && b.app) { if (Date.now() - appGpsAt > 5000) log('info', 'location: from the Android app'); appGpsAt = Date.now(); if (trips && b.time) trips.clock(b.time); }      // it goes before the phone page
+        json(res, ok ? 200 : 400, {});
+    },
+    /* Google Maps' next turn, from the Android app */
+    'POST /api/phone/gmaps': async (req, res) => {
+        const b = await body(req);
+        if (b.end) { if (gmaps.now) log('info', 'google maps: directions ended'); gmaps.end(); sendNav(); return json(res, 200, {}); }
+        if (gmaps.update(b)) log('info', 'google maps: directions started'); sendNav();
+        const g = gmaps.turn(); json(res, 200, { read: g, says: [g.dist === null ? '' : Math.round(g.dist) + ' m', g.step ? (g.step.type + ' ' + (g.step.modifier || '')).trim() : '', g.name].filter(Boolean).join(', ') || 'nothing it understands' });
+    },
+    'GET /api/phone/gmaps': (req, res) => json(res, 200, { active: gmaps.active(), raw: gmaps.raw, turn: gmaps.turn(), left: gmaps.left() }),
     'POST /api/phone/route': async (req, res) => {
         const b = await body(req);
-        try { phone.setRoute(b.route); broadcast(routeMsg(), (c) => c.wantsData); json(res, 200, { ok: true }); } catch (e) { json(res, 400, { error: e.message }); }
+        try { phone.setRoute(b.route); json(res, 200, { ok: true }); } catch (e) { json(res, 400, { error: e.message }); }
     },
-    'POST /api/phone/route/clear': (req, res) => { phone.clearRoute(); broadcast(routeMsg(), (c) => c.wantsData); json(res, 200, {}); },
+    'POST /api/phone/route/clear': (req, res) => { phone.clearRoute(); json(res, 200, {}); },
     'POST /api/phone/simulate': async (req, res) => { const b = await body(req); json(res, 200, { simulating: phone.simulate(b.speed) }); },
     'GET /api/phone/config': (req, res) => json(res, 200, phoneConfig()),
     /* testing without a phone: a pretend notification (or call) on the desk */
@@ -513,8 +640,8 @@ const routes = {
 const SYSTEM_ACTIONS = /^POST \/api\/(system\/|lcd\/(setup|off)$)/;
 function phoneConfig() {
     return { name: cfg.PHONE_NAME, httpsPort: tlsOk ? Number(cfg.PHONE_HTTPS_PORT) : null, httpPort: cfg.port,
-        geocoder: cfg.PHONE_GEOCODER_URL, router: cfg.PHONE_ROUTER_URL, hostname: os.hostname(),
-        ap: cfg.PHONE_AP, apSsid: cfg.PHONE_AP_SSID, apPassword: cfg.PHONE_AP_PASSWORD };
+        geocoder: cfg.PHONE_GEOCODER_URL, version: VERSION, appVersion: APP_VERSION, router: cfg.PHONE_ROUTER_URL, hostname: os.hostname(),
+        ap: cfg.PHONE_AP, apSsid: cfg.PHONE_AP_SSID, apPassword: apPassword() };
 }
 
 const displays = new Set();
@@ -538,6 +665,8 @@ const handler = async (req, res) => {
         if (url === '/') return sendFile(req, res, path.join(ROOT, 'web', 'index.html'));
         if (url === '/hud') return sendFile(req, res, path.join(ROOT, 'web', 'hud.html'));
         if (url === '/screen') return sendFile(req, res, path.join(ROOT, 'web', 'screen.html'));
+        if (url === '/live') return sendFile(req, res, path.join(ROOT, 'web', 'live.html'));
+        if (url === '/trips') return sendFile(req, res, path.join(ROOT, 'web', 'trips.html'));
         if (url === '/debug') return sendFile(req, res, path.join(ROOT, 'web', 'debug.html'));
         if (url === '/lcd-calibrate') return sendFile(req, res, path.join(ROOT, 'web', 'lcd-calibrate.html'));
         if (url === '/display') return sendFile(req, res, path.join(ROOT, 'web', 'display.html'));
@@ -581,7 +710,7 @@ const onWs = (c, req) => {
     c.on('message', (m) => {
         if (!m) return;
         if (m.t === 'ping') c.send({ t: 'pong', id: m.id, server: Date.now() });
-        else if (m.t === 'gps') phone.fix(m);
+        else if (m.t === 'gps') { if (Date.now() - appGpsAt > 5000) phone.fix(m); }
     });
     dataClients.add(c);
     c.on('close', () => { dataClients.delete(c); displays.delete(c); });
@@ -591,7 +720,7 @@ const onWs = (c, req) => {
         c.send({ t: 'obd', snap: obd.snapshot() });
         c.send({ t: 'phone', phone: phone.state() });
         c.send(routeMsg());
-    }
+    } else if (c.role === 'phone') c.send({ t: 'phone', phone: Object.assign(phone.state(), { notifications: undefined, nav: undefined }) });
     c.send(navMsg());
     c.send(screens.state());
     if (c.wantsLog) logs.forEach((e) => c.send(e));
@@ -627,7 +756,8 @@ renderer.listen(() => {
 server.on('error', (e) => { log('error', 'http server: ' + e.message); process.exit(1); });
 
 async function shutdown() {
-    log('info', 'stopping');
+    log('info', 'stopping'); report.ended();
+    if (trips) trips.stop();
     obd.stop();
     phone.stop();
     await eva.stop();

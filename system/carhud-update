@@ -3,13 +3,17 @@
 #   carhud update            update to the newest version of the branch this Pi follows
 #   carhud update --check    only say whether there is an update
 #   carhud update --force    re-apply even when already up to date
-# Only what changed is redone: system packages and the HUD fonts are skipped when nothing about them changed.
+# (carhud-apply uses --fetch phone|direct: only get the new version. 3: nothing new, 5: needs Wi-Fi, 6: not a checkout)
+# Only what changed is redone: system packages are skipped when nothing about them changed.
 set -euo pipefail
 DIR=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 cd "$DIR"
 GIT="git -c safe.directory=$DIR"
 
-[ -d .git ] || { echo "$DIR is not a git checkout; reinstall with the README's install steps"; exit 1; }
+FETCH=; [ "${1:-}" = "--fetch" ] && FETCH=${2:-direct}
+# through the phone's mobile data, over Bluetooth (server/phone/bt_link.py). A minute without anything: give up
+[ "$FETCH" = phone ] && GIT="$GIT -c http.proxy=http://127.0.0.1:8079 -c http.lowSpeedLimit=50 -c http.lowSpeedTime=60"
+[ -d .git ] || { echo "$DIR is not a git checkout; reinstall with the README's install steps"; exit $([ -n "$FETCH" ] && echo 6 || echo 1); }
 BRANCH=$($GIT rev-parse --abbrev-ref HEAD)
 echo "CarHUD in $DIR, branch $BRANCH, now at $($GIT rev-parse --short HEAD) ($(cat VERSION 2>/dev/null))"
 echo "Checking GitHub..."
@@ -20,7 +24,14 @@ if [ "${1:-}" = "--check" ]; then
     if [ "$LOCAL" = "$REMOTE" ]; then echo "Up to date."; else echo "Update available:"; $GIT log --oneline "$LOCAL..$REMOTE"; fi
     exit 0
 fi
-if [ "$LOCAL" = "$REMOTE" ] && [ "${1:-}" != "--force" ]; then echo "Already up to date."; exit 0; fi
+UNFINISHED=0; [ "$(cat /var/lib/carhud/applied 2>/dev/null)" = unfinished ] && UNFINISHED=1
+if [ "$LOCAL" = "$REMOTE" ] && [ $UNFINISHED = 1 ]; then echo "The last update stopped half way: doing it again."; fi
+if [ "$LOCAL" = "$REMOTE" ] && [ $UNFINISHED = 0 ] && [ "${1:-}" != "--force" ]; then echo "Already up to date."; [ -z "$FETCH" ] || exit 3; exit 0; fi
+if [ "$FETCH" = phone ]; then
+    pkgs() { sed -n '/^PKGS="/,/"$/p' | sed -e 's/^PKGS="//' -e 's/"$//'; }
+    if [ "$($GIT show "origin/$BRANCH:install.sh" | pkgs)" != "$(cat /var/lib/carhud/packages 2>/dev/null)" ]; then echo "The system packages changed: that needs Wi-Fi."; exit 5; fi
+    if [ -f eva.ref ] && [ "$($GIT show "origin/$BRANCH:eva.ref")" != "$(cat eva.ref)" ]; then echo "The HUD project changed: that needs Wi-Fi."; exit 5; fi
+fi
 
 if [ -n "$($GIT status --porcelain --untracked-files=no)" ]; then
     echo "You changed files in $DIR; keeping a copy of your changes with git stash."
@@ -31,5 +42,6 @@ if [ "$LOCAL" != "$REMOTE" ]; then
     $GIT merge --ff-only --quiet "origin/$BRANCH"
 fi
 echo "Now at $($GIT rev-parse --short HEAD) ($(cat VERSION))"
+[ -z "$FETCH" ] || exit 0
 echo "Applying..."
 exec sudo bash "$DIR/install.sh" --update

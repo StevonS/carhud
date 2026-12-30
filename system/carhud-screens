@@ -43,7 +43,7 @@ xset s off -dpms s noblank 2>/dev/null
 if [ "$MODE" != windowed ] && command -v unclutter >/dev/null && ! pgrep -x unclutter >/dev/null; then unclutter -idle 1 -root & fi
 
 # the assignments from the carhud server ("NAME SCREEN ROTATE" per connected output)
-for _ in $(seq 1 60); do curl -s -o /dev/null "$BASE/api/state" && break; sleep 2; done
+for _ in $(seq 1 480); do curl -s -o /dev/null "$BASE/api/state" && break; sleep 0.25; done      # up to two minutes
 LAYOUT=$(curl -s --max-time 8 "$BASE/api/screens/layout" || true)
 if [ -z "$LAYOUT" ]; then
     # no server: HUD on the first HDMI output, desk on the others

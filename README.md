@@ -25,6 +25,8 @@ Updating is one command, `carhud update`, which pulls this repo and redoes only 
 
 ---
 
+**Phone app, trips and updates from the phone:** see [the setup guide](docs/SETUP.md#the-phone-app-trips-and-updates). There's also a rally version of this HUD on the [`rally` branch](https://github.com/StevonS/carhud/tree/rally).
+
 ## Install
 
 ### Fresh Pi

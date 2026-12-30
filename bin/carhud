@@ -28,12 +28,16 @@ const HELP = `carhud: control the car HUD
   carhud obd                    adapter, protocol and every PID reading
   carhud phone                  Bluetooth phone, music, notifications, GPS and route
   carhud phone --check          find out why Bluetooth / pairing isn't working
+  carhud bluetooth              why the phone's Bluetooth connection dropped: history, radio and power problems
+  carhud trips                  the recorded trips (graphs: http://carhud.local/trips)
+  carhud version                the HUD's version, and the Android app that goes with it
   carhud pair                   let a new phone pair for 3 minutes (confirm the code on the desk)
   carhud play|pause|next|prev   the phone's music
   carhud wifi                   Wi-Fi status and the hotspot's settings
   carhud wifi hotspot [min]     switch to the car hotspot (min: back to home Wi-Fi after that long)
   carhud wifi hotspot 10 open   a test hotspot with no password (rules out password problems)
   carhud wifi home              back to home Wi-Fi
+  carhud wifi password          choose a new password for the car hotspot
   carhud wifi log               what happened: why a switch failed, each phone's attempt to join
   carhud nav test [kmh]|stop|end   a test route where you are and a pretend drive along it
   carhud watch                  live values, refreshed (Ctrl+C to stop)
@@ -114,6 +118,19 @@ async function main() {
             return;
         }
         case 'reset': { await post('/api/manual', { reset: true }); console.log('manual values reset'); return; }
+        case 'version': case '--version': {
+            const r = await get('/api/rally'); console.log('CarHUD ' + r.hudVersion + '   Android app: ' + r.appVersion); return;
+        }
+        case 'bluetooth': case 'bt': {
+            console.log((await get('/api/phone/report')).text);
+            return;
+        }
+        case 'trips': {
+            const r = await get('/api/trips'); if (r.error) throw new Error(r.error);
+            if (r.now) console.log('recording now: ' + (r.now.dist / 1000).toFixed(1) + ' km');
+            r.trips.slice(0, 20).forEach((t) => console.log((t.clock ? new Date(t.start).toLocaleString() : 'date unknown').padEnd(26) + ((t.dist / 1000).toFixed(1) + ' km').padStart(10) + (Math.round(t.duration / 60) + ' min').padStart(9) + '  ' + (t.name || '')));
+            if (!r.trips.length && !r.now) console.log('no trips yet'); return;
+        }
         case 'drive': {
             const k = String(args[0] || '').toLowerCase();
             if (!(k in DRIVES)) throw new Error('carhud drive none|comfort|sport|sport+|eco');

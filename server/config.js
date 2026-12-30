@@ -23,6 +23,12 @@ const DEFAULTS = {
     MEDIA_DIR: path.join(HOME, 'Music'),
     DESK_HOME: '',             // a desk app to open at start instead of the launcher, e.g. gauges
     CARPLAY_URL: '',
+    PHONE_UPDATES: '1',        // the app's Update button (install.sh and system/carhud-apply)
+    REDLINE: '6000',           // rpm, for the trips' grades and the app's Live page
+    TRIP_RECORD: '1',          // record every drive (the Trips page); 0: don't
+    FUEL_CITY: '12.7',         // the car's official rating in L/100 km, for the fuel grade (2024 WRX with the CVT)
+    FUEL_HIGHWAY: '9.4',
+    BOOST_MAX: '0.83',         // the stock car's highest boost in bar; 0: don't compare
     OBD_ENABLE: '1',
     OBD_DEVICE: 'auto',
     OBD_BAUD: 'auto',

@@ -7,51 +7,79 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="CarHUD">
-<meta name="theme-color" content="#0a0b0d">
+<meta name="theme-color" content="#14202b">
 <link rel="manifest" href="/phone/manifest.json">
 <link rel="apple-touch-icon" href="/phone/icon-180.png">
 <title>CarHUD</title>
+<script>document.documentElement.dataset.look = (/[?&]look=([a-z]+)/.exec(location.search) || [0, 'night'])[1];</script>
 <link rel="stylesheet" href="/css/carhud.css">
+<link rel="stylesheet" href="/css/app.css">
 <style>
-  body { min-height: 100vh; padding: calc(env(safe-area-inset-top) + 10px) 14px calc(env(safe-area-inset-bottom) + 14px); display: flex; flex-direction: column; gap: 12px; font-size: 16px; }
-  header { display: flex; align-items: center; gap: 8px; }
-  header h1 { font-size: 20px; margin: 0; } header h1 b { color: var(--accent); }
-  .big { font-size: 64px; font-weight: 750; line-height: 1; font-variant-numeric: tabular-nums; }
-  .big small { font-size: 16px; color: var(--dim); font-weight: 400; margin-left: 4px; }
-  button { padding: 12px 14px; font-size: 16px; border-radius: 12px; }
-  button.wide { width: 100%; }
-  .share.on { background: rgba(76,208,125,.15); border-color: var(--ok); color: var(--ok); }
-  input[type=search] { width: 100%; font-size: 17px; padding: 12px 14px; border-radius: 12px; background: var(--panel2); border: 1px solid var(--line); }
-  .results { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-  .res { padding: 10px 12px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line); }
-  .res b { display: block; } .res span { color: var(--dim); font-size: 13px; }
-  .turn { display: grid; grid-template-columns: 76px 1fr; gap: 12px; align-items: center; }
-  .turn .d { font-size: 34px; font-weight: 750; } .turn .s { color: var(--dim); }
-  .warn { color: var(--warn); font-size: 14px; }
-  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .chips button { padding: 6px 10px; font-size: 14px; border-radius: 999px; }
-  .hidden { display: none !important; }
+  body { max-width: 620px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 8px) 18px calc(env(safe-area-inset-bottom) + 24px); }
+  header { margin-bottom: 10px; } header + .card, header + .hidden + .card { border-top: 0; padding-top: 10px; }
+  .big { font: 700 84px/.85 var(--head); font-variant-numeric: tabular-nums; } .big small { font: 600 22px/1 var(--head); color: var(--dim); margin-left: 6px; }
+  .wide { width: 100%; } .share.on { background: none; box-shadow: inset 0 0 0 2px var(--ok); color: var(--ok); }
+  input[type=search] { width: 100%; font-size: 18px; min-height: 58px; padding: 12px 18px; }
+  .results { display: grid; gap: 8px; margin-top: 10px; } .results:empty, .chips:empty, .note:empty { display: none; }
+  .res { padding: 14px 16px; border-radius: var(--radius); background: var(--panel); cursor: pointer; } .res b { display: block; font: 700 22px/1.15 var(--head); } .res span { color: var(--dim); font-size: 15px; } .res .chips { margin-top: 12px; }
+  .turn { display: grid; grid-template-columns: 76px 1fr; gap: 16px; align-items: center; } .turn .d { font: 700 50px/1 var(--head); } .turn .s { color: var(--dim); font-size: 15px; }
+  .warn { color: var(--warn); font-size: 15px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; } .chips button { min-height: 42px; padding: 8px 15px; font-size: 15px; font-weight: 500; }
+  .pages { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; } .pages button { min-height: 60px; padding: 8px 4px; font: 600 21px/1 var(--head); background: var(--panel); } .pages .on { background: var(--accent); font-weight: 700; }
+  .fld { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 10px; min-height: 48px; } .fld select { width: 54%; flex: none; }
+  .app #navCard { border-top: 0; padding-top: 10px; } .app #link.ok { display: none; }
+  .app .noapp, body:not(.app) .inapp { display: none !important; }
 </style>
 </head>
 <body>
-<header><h1><b>CAR</b>HUD</h1><span class="grow"></span><span id="link" class="pill">connecting</span></header>
+<header class="top"><a class="back inapp" href="rallyhud:back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H5m6-7-7 7 7 7"/></svg></a><h1><span class="noapp">CarHUD</span><span class="inapp">Routes</span></h1><span class="grow"></span><span id="link" class="pill">connecting</span></header>
 
 <div id="insecure" class="card hidden">
   <b>Location needs the secure address.</b>
   <div class="note" style="font-size:14px">This page was opened over http, so the browser won't share GPS. <a id="secureLink" style="color:var(--accent)">Open the secure page</a>. The first time, follow the <a href="/phone/setup.html" style="color:var(--accent)">setup steps</a>.</div>
 </div>
 
-<section class="card">
-  <div class="row"><div class="big" id="speed">--<small>km/h</small></div><span class="grow"></span>
+<section class="card noapp">
+  <div class="row"><div class="big" id="speed">–<small>km/h</small></div><span class="grow"></span>
     <div style="text-align:right"><div id="acc" class="muted" style="font-size:13px"></div><div id="hudSrc" class="muted" style="font-size:13px"></div></div></div>
   <button id="share" class="wide share" style="margin-top:12px">Share location with the HUD</button>
   <div class="note" id="shareNote">Keep this page open on the phone mount while driving: phones stop sharing location from background pages.</div>
 </section>
 
-<section class="card">
+<section class="card noapp">
   <div class="row2"><button id="showHud" class="primary">Show HUD</button><a href="/desk/" style="display:contents"><button>Open desk</button></a></div>
   <div class="note">Show HUD makes this phone the HUD screen, full screen. Tap it for Mirror (to lay it on the dash under the windshield), size, height and dimming. For no browser bars at all, add it to the home screen from that page.</div>
+</section>
+
+<a id="apk" class="hidden" href="/phone/rallyhud-remote.apk" style="display:block;padding:18px 0;color:var(--mark);text-align:center">Get the Android app: location with the screen off, trips, and updates from the phone</a>
+
+<section class="card" id="navCard">
+  <h2>Where to?</h2>
+  <div id="navActive" class="hidden">
+    <div class="turn"><canvas id="arrow" width="152" height="152" style="width:76px;height:76px"></canvas><div><div class="d" id="tDist"></div><div id="tText"></div><div class="s" id="tLeft"></div></div></div>
+    <div class="warn hidden" id="reroute" style="margin-top:8px">Off the route: finding a new one...</div>
+    <div class="row2" style="margin-top:12px"><button id="end">End</button><button id="again">Reroute</button></div>
+    <button id="saveRoute" class="wide" style="margin-top:8px">Save this route</button>
+  </div>
+  <div id="navIdle">
+    <input type="search" id="q" placeholder="Search for a place or address" autocomplete="off" enterkeyhint="search">
+    <div class="chips" id="recent"></div>
+    <div class="results" id="results"></div>
+    <div class="note" id="navNote"></div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Saved routes</h2>
+  <div class="results" id="saved"></div>
+  <input type="file" id="gpx" accept=".gpx,application/gpx+xml,text/xml,application/xml" class="hidden">
+  <button id="gpxBtn" class="wide" style="margin-top:10px">Add a GPX file</button>
+  <div class="note" id="savedNote">A saved route is followed exactly: leaving it doesn't plan a new one.</div>
+</section>
+
+<section class="card noapp">
+  <h2>Trips</h2>
+  <a href="/trips" style="display:contents"><button class="wide">See your recorded trips</button></a>
 </section>
 
 <section class="card">
@@ -61,20 +89,7 @@
   <div class="note">Opens pairing on the Pi for 3 minutes. Then on this phone: Settings → Bluetooth → CarHUD, and tap Pair.</div>
 </section>
 
-<section class="card" id="navCard">
-  <h2>Navigate</h2>
-  <div id="navActive" class="hidden">
-    <div class="turn"><canvas id="arrow" width="152" height="152" style="width:76px;height:76px"></canvas><div><div class="d" id="tDist"></div><div id="tText"></div><div class="s" id="tLeft"></div></div></div>
-    <div class="warn hidden" id="reroute" style="margin-top:8px">Off the route: finding a new one...</div>
-    <div class="row2" style="margin-top:12px"><button id="end">End</button><button id="again">Reroute</button></div>
-  </div>
-  <div id="navIdle">
-    <input type="search" id="q" placeholder="Where to?" autocomplete="off" enterkeyhint="search">
-    <div class="chips" id="recent"></div>
-    <div class="results" id="results"></div>
-    <div class="note" id="navNote"></div>
-  </div>
-</section>
+<div class="note" id="ver" style="text-align:center;margin:18px 0"></div>
 
 <script src="/js/carhud.js"></script>
 <script src="/js/navicon.js"></script>
@@ -87,23 +102,28 @@
   let cfg = { geocoder: 'https://nominatim.openstreetmap.org', router: 'https://router.project-osrm.org' };
   let watchId = null, lastFix = null, wake = null, nav = null, rerouteAt = 0;
 
-  if (!window.isSecureContext) {
+  // inside the Android app (over Bluetooth): the app does the location, the voice and the roads itself
+  const APP = /[?&]app=1/.test(location.search);
+  if (APP) { document.body.classList.add('app'); ['#insecure', '#share', '#showHud', '#pairBtn'].forEach((s) => { const c = $(s) && $(s).closest('.card'); if (c) c.classList.add('noapp'); }); $('#apk').classList.add('noapp'); }
+  if (!APP && !window.isSecureContext) {
     $('#insecure').classList.remove('hidden');
     api('/api/phone/config').then((c) => {
       if (c.httpsPort) $('#secureLink').href = 'https://' + location.hostname + ':' + c.httpsPort + '/phone/';
       else $('#secureLink').textContent = '(the Pi has no certificate yet: run carhud update)';
     });
   }
-  api('/api/phone/config').then((c) => { Object.assign(cfg, c); });
+  api('/api/phone/config').then((c) => { Object.assign(cfg, c); $('#ver').textContent = 'CarHUD ' + c.version; $('#apk').textContent = $('#apk').textContent.replace('Android app', 'Android app ' + c.appVersion); });
 
-  const link = connect({}, {
-    open: () => { $('#link').className = 'pill ok'; $('#link').textContent = 'connected'; },
-    close: () => { $('#link').className = 'pill bad'; $('#link').textContent = 'no connection to the Pi'; },
+  let lost = null;
+  const link = connect({ role: 'phone', data: false, autoReload: !APP }, {      // in the app it opens fresh every time, and a route may be waiting
+    open: () => { loadSaved(); clearTimeout(lost); lost = null; $('#link').className = 'pill ok'; $('#link').textContent = 'Connected'; },
+    close: () => { $('#link').className = 'pill'; $('#link').textContent = 'Reconnecting'; clearTimeout(lost); lost = setTimeout(() => { $('#link').className = 'pill bad'; $('#link').textContent = 'No connection to the Pi'; }, 15000); },
     message: (m) => {
       if (m.t === 'state') $('#hudSrc').textContent = 'HUD: ' + m.source;
-      if (m.t === 'nav') { nav = m; renderNav(); }
+      if (m.t === 'nav') { nav = m.google ? { active: false } : m; renderNav(); }
       if (m.t === 'pair' || m.t === 'pair-done') CarHudPair.handle(m);
       if (m.t === 'phone') {
+        if (APP) { const g = m.phone.gps; lastFix = g && g.age < 600000 ? { lat: g.lat, lon: g.lon } : lastFix; }
         CarHudPair.handle(m);
         const bt = m.phone.bt || {}, d = (bt.devices || []).find((x) => x.connected);
         $('#btLine').textContent = !bt.available ? 'Bluetooth not running on the Pi' + (bt.error ? ': ' + bt.error : '') : !bt.adapter ? 'No Bluetooth adapter on the Pi' :
@@ -142,6 +162,31 @@
   document.addEventListener('visibilitychange', async () => { if (!document.hidden && watchId !== null && !wake) { try { wake = await navigator.wakeLock.request('screen'); } catch (e) { /* */ } } });
   try { if (localStorage.getItem('carhud.share') === '1' && window.isSecureContext) startShare(); } catch (e) { /* private */ }
 
+  if (/Android/.test(navigator.userAgent)) $('#apk').classList.remove('hidden');
+
+  /* ---------- saved routes ---------- */
+  async function loadSaved() {
+    const list = await api('/api/routes').catch(() => []), box = $('#saved'); box.innerHTML = '';
+    if (!Array.isArray(list) || !list.length) { box.append(h('div', { class: 'muted' }, 'None yet. Save a route while navigating, or add a GPX file.')); return; }
+    list.forEach((r) => {
+      const go = (reverse) => async () => { const a = await api('/api/routes/load', { id: r.id, reverse }); $('#savedNote').textContent = a.error || 'Loaded ' + r.name + (reverse ? ', reversed.' : '.'); };
+      let sure = false; const del = h('button', { onclick: async () => { if (!sure) { sure = true; del.textContent = 'Delete it?'; return; } await api('/api/routes/delete', { id: r.id }); loadSaved(); } }, 'Delete');
+      box.append(h('div', { class: 'res' }, h('b', {}, r.name), h('span', {}, r.km + ' km'), h('div', { class: 'chips' }, h('button', { class: 'primary', onclick: go(false) }, 'Drive'), h('button', { onclick: go(true) }, 'Reverse'), del)));
+    });
+  }
+  async function saveAs(name, route) { const a = await api('/api/routes/save', { name, route }); $('#savedNote').textContent = a.error || 'Saved ' + a.name + ', ' + a.km + ' km.'; loadSaved(); }
+  $('#saveRoute').onclick = () => { const name = prompt('Name this route', (nav && nav.dest) || ''); if (name) saveAs(name); };
+  $('#gpxBtn').onclick = () => $('#gpx').click();
+  $('#gpx').onchange = async () => {
+    const f = $('#gpx').files[0]; $('#gpx').value = ''; if (!f) return;
+    const x = new DOMParser().parseFromString(await f.text(), 'text/xml');
+    const pick = (t) => Array.from(x.getElementsByTagName(t)).map((p) => [Number(p.getAttribute('lon')), Number(p.getAttribute('lat'))]);
+    let pts = pick('trkpt'); if (pts.length < 2) pts = pick('rtept');
+    if (pts.length < 2) { $('#savedNote').textContent = 'No track or route in that file.'; return; }
+    const n = x.getElementsByTagName('name')[0];
+    saveAs((n && n.textContent) || f.name.replace(/\.gpx$/i, ''), { coords: pts });
+  };
+
   /* ---------- destinations ---------- */
   const recent = (() => { try { return JSON.parse(localStorage.getItem('carhud.recent') || '[]'); } catch (e) { return []; } })();
   function showRecent() {
@@ -172,12 +217,28 @@
   }
 
   /* ---------- routes: the phone asks OSRM, the Pi follows ---------- */
+  /** hands the route to the Pi; a dropped line gets a few chances to come back */
+  let handing = 0;
+  async function hand(route) {
+    const me = ++handing;
+    for (let n = 0; me === handing; n++) {
+      let a = null; try { a = await api('/api/phone/route', { route }, 20000); } catch (e) { /* the line: again below */ }
+      if (me !== handing) return false;
+      if (a && a.ok) return true;
+      if (a && a.error) { $('#navNote').textContent = 'The Pi didn\'t take the route (' + a.error + ').'; return false; }
+      if (n === 9) { $('#navNote').textContent = 'The route is ready, but the Pi can\'t be reached. Check the connection, then tap the destination again.'; return false; }
+      $('#navNote').textContent = 'The route is ready. Waiting for the Pi...';
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    return false;
+  }
   async function go(dest) {
-    if (!lastFix) { $('#navNote').textContent = 'Share your location first, so the route can start where you are.'; return; }
+    if (!lastFix) { $('#navNote').textContent = APP ? 'No location yet: turn on Share location in the app and give it a moment by a window.' : 'Share your location first, so the route can start where you are.'; return; }
     const i = recent.findIndex((r) => r.name === dest.name); if (i >= 0) recent.splice(i, 1);
     recent.unshift(dest); recent.length = Math.min(recent.length, 10);
     try { localStorage.setItem('carhud.recent', JSON.stringify(recent)); } catch (e) { /* private */ }
-    $('#navNote').textContent = 'Finding a route...';
+    $('#navNote').textContent = 'Finding a route...'; const mine = ++handing;
+    let route, note = '';
     try {
       const url = cfg.router + '/route/v1/driving/' + lastFix.lon + ',' + lastFix.lat + ';' + dest.lon + ',' + dest.lat + '?overview=full&geometries=geojson&steps=true';
       const r = await (await fetch(url)).json();
@@ -189,15 +250,17 @@
         st.text = NavIcon.text(st);
         return st;
       });
-      await api('/api/phone/route', { route: { dest: { name: dest.name.split(',')[0], lat: dest.lat, lon: dest.lon }, coords: rt.geometry.coordinates, distance: rt.distance, duration: rt.duration, steps } });
-      $('#navNote').textContent = ''; $('#results').innerHTML = ''; $('#q').value = ''; showRecent();
-      rerouteAt = Date.now();
+      route = { dest: { name: dest.name.split(',')[0], lat: dest.lat, lon: dest.lon }, coords: rt.geometry.coordinates, distance: rt.distance, duration: rt.duration, steps };
     } catch (e) {
       // no route service: head straight for it, the Pi still shows distance
-      $('#navNote').textContent = 'Route service unreachable (' + e.message + '): showing the straight line.';
-      await api('/api/phone/route', { route: { dest: { name: dest.name.split(',')[0], lat: dest.lat, lon: dest.lon }, coords: [[lastFix.lon, lastFix.lat], [dest.lon, dest.lat]],
-        steps: [{ type: 'arrive', modifier: '', name: dest.name.split(',')[0], location: [dest.lon, dest.lat], text: 'Head to ' + dest.name.split(',')[0] }] } });
+      note = 'Couldn\'t get a route (' + e.message + '): showing the straight line. It needs the phone\'s mobile data.';
+      route = { dest: { name: dest.name.split(',')[0], lat: dest.lat, lon: dest.lon }, coords: [[lastFix.lon, lastFix.lat], [dest.lon, dest.lat]],
+        steps: [{ type: 'arrive', modifier: '', name: dest.name.split(',')[0], location: [dest.lon, dest.lat], text: 'Head to ' + dest.name.split(',')[0] }] };
     }
+    if (mine !== handing) return;                            // another destination was tapped meanwhile
+    if (!note) $('#navNote').textContent = 'Sending the route to the HUD...';
+    if (await hand(route)) { $('#navNote').textContent = note; $('#results').innerHTML = ''; $('#q').value = ''; showRecent(); }
+    rerouteAt = Date.now();
   }
   $('#end').onclick = () => api('/api/phone/route/clear', {});
   $('#again').onclick = () => { if (recent[0]) go(recent[0]); };
@@ -208,12 +271,14 @@
     $('#navIdle').classList.toggle('hidden', !!active);
     if (!active) return;
     const c = $('#arrow').getContext('2d'); c.clearRect(0, 0, 152, 152);
-    NavIcon.draw(c, 0, 0, 152, nav.arrived ? { type: 'arrive' } : nav.next, '#ff8a2a');
+    NavIcon.draw(c, 0, 0, 152, nav.arrived ? { type: 'arrive' } : nav.next, getComputedStyle(document.documentElement).getPropertyValue('--mark').trim().replace(/^var.*/, '#ffd21f'));
     $('#tDist').textContent = nav.arrived ? 'Arrived' : nav.next ? NavIcon.dist(nav.next.distance) : '';
     $('#tText').textContent = nav.next && !nav.arrived ? nav.next.text || NavIcon.text(nav.next) : nav.dest || '';
     $('#tLeft').textContent = nav.left !== undefined ? NavIcon.dist(nav.left) + ' left' + (nav.eta ? ' · arrive ' + new Date(nav.eta).toTimeString().slice(0, 5) : '') : '';
     $('#reroute').classList.toggle('hidden', !nav.offRoute);
-    if (nav.offRoute && Date.now() - rerouteAt > 15000 && recent[0]) { rerouteAt = Date.now(); go(recent[0]); }
+    $('#reroute').textContent = nav.fixed ? 'Off the saved route: head back to it.' : 'Off the route: finding a new one...';
+    $('#again').classList.toggle('hidden', !!nav.fixed); $('#saveRoute').classList.toggle('hidden', !!nav.fixed);
+    if (nav.offRoute && !nav.fixed && Date.now() - rerouteAt > 15000 && recent[0]) { rerouteAt = Date.now(); go(recent[0]); }
   }
 })();
 </script>

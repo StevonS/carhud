@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14202b">
+<title>Live</title>
+<script>document.documentElement.dataset.look = (/[?&]look=([a-z]+)/.exec(location.search) || [0, 'night'])[1];</script>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/css/app.css">
+<style>
+  /* the car right now. What the readings mean and the tips come from the HUD (server/live.js) */
+  main { max-width: 1100px; margin: 0 auto; padding: 8px 18px 32px; }
+  body:not(.app) .inapp { display: none; }
+  .tip { --c: var(--ok); border-left: 6px solid var(--c); padding: 4px 0 4px 16px; min-height: 84px; margin: 4px 0 18px; } .tip.act { --c: var(--err); } .tip.watch { --c: var(--warn); } .tip.cold { --c: var(--blue); } .tip.off { --c: var(--line); }
+  .tip b { display: block; font: 700 30px/1.08 var(--head); } .tip.act b { color: var(--err); } .tip p { color: var(--dim); margin-top: 6px; font-size: 16px; line-height: 1.4; }
+  .more { list-style: none; margin: -6px 0 18px; padding: 0; } .more li { padding: 10px 0 10px 22px; border-top: 1px solid var(--line); font-size: 16px; } .more b { font-weight: 600; } .more span { color: var(--dim); }
+  .now { display: flex; align-items: flex-end; gap: 22px; padding: 14px 0 18px; border-top: 1px solid var(--line); } .now .v { font: 700 92px/.8 var(--head); font-variant-numeric: tabular-nums; } .now small { font: 600 20px/1 var(--head); color: var(--dim); display: block; margin-top: 12px; }
+  .rev { flex: 1; min-width: 0; } .rev .n { font: 700 34px/1 var(--head); font-variant-numeric: tabular-nums; } .rev .n small { display: inline; margin: 0 0 0 6px; font-size: 18px; }
+  .bar { height: 14px; border-radius: 4px; background: var(--panel2); overflow: hidden; margin-top: 10px; } .bar i { display: block; height: 100%; background: var(--text); width: 0; border-radius: 4px; } .bar.watch i { background: var(--warn); }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 20px; } @media (min-width: 700px) { .grid { grid-template-columns: repeat(4, 1fr); } }
+  .cell { border-top: 1px solid var(--line); padding: 14px 0 12px; min-width: 0; } .cell .l { color: var(--dim); font-size: 15px; } .cell .v { font: 700 44px/1.05 var(--head); font-variant-numeric: tabular-nums; white-space: nowrap; } .cell .v small { font: 600 19px/1 var(--head); color: var(--dim); margin-left: 5px; }
+  .cell .w { font-size: 15px; line-height: 1.3; min-height: 20px; display: flex; gap: 7px; align-items: baseline; } .cell .w::before { content: ''; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--ok); }
+  .cell.act .v, .cell.act .w { color: var(--err); } .cell.act .w::before { background: var(--err); border-radius: 0; } .cell.watch .v { color: var(--warn); } .cell.watch .w::before { background: var(--warn); border-radius: 0; transform: rotate(45deg); } .cell.cold .v { color: var(--blue); } .cell.cold .w::before { background: var(--blue); }
+  .cell svg { display: block; width: 100%; height: 30px; margin-top: 8px; } .cell path { fill: none; stroke: var(--dim); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+  .trip { border-top: 1px solid var(--line); padding: 16px 0; color: var(--dim); } .trip b { color: var(--text); font: 700 24px/1 var(--head); }
+  .old .now, .old .grid { opacity: .4; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><a class="back inapp" href="rallyhud:back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H5m6-7-7 7 7 7"/></svg></a><h1>Live</h1></div>
+  <div class="tip off" id="tip" role="status"><b>Looking for the HUD</b><p></p></div>
+  <ul class="more" id="more"></ul>
+  <div class="now" id="now" hidden><div><div class="v" id="speed">–</div><small>km/h</small></div><div class="rev" id="rev"><div class="n"><span id="rpm"></span><small>rpm</small></div><div class="bar" id="bar"><i></i></div></div></div>
+  <div class="grid" id="grid"></div>
+  <div class="trip" id="trip" hidden></div>
+</main>
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id), app = window.RallyLive, KEEP = 120, past = {}, cells = {};
+  if (app) document.body.classList.add('app');
+  let got = 0;
+  /** the last two minutes, on the reading's own scale, so a small wobble doesn't look like a big one */
+  function line(i) {
+    const a = past[i.id] = past[i.id] || []; a.push(i.n); if (a.length > KEEP) a.shift();
+    const lo = Math.min(i.lo, ...a), hi = Math.max(i.hi, ...a), x0 = KEEP - a.length; if (a.length < 3) return '';
+    return a.map((v, k) => (k ? 'L' : 'M') + (x0 + k) + ' ' + (28 - (v - lo) / (hi - lo || 1) * 26).toFixed(1)).join('');
+  }
+  function cell(i) {
+    let c = cells[i.id]; if (!c) { c = cells[i.id] = document.createElement('div'); c.innerHTML = '<div class="l"></div><div class="v"><span></span><small></small></div><div class="w"></div><svg viewBox="0 0 ' + (KEEP - 1) + ' 30" preserveAspectRatio="none" aria-hidden="true"><path/></svg>'; }
+    c.className = 'cell ' + i.level; c.querySelector('.l').textContent = i.name; c.querySelector('.v span').textContent = i.value; c.querySelector('.v small').textContent = i.unit; c.querySelector('.w').textContent = i.word; c.querySelector('path').setAttribute('d', line(i)); c.title = i.text; return c;
+  }
+  function tip(t) { $('tip').className = 'tip ' + t.level; $('tip').firstElementChild.textContent = t.title; $('tip').lastElementChild.textContent = t.text.replace(/(\d) (°|km|V|bar|rpm)/g, '$1\u00a0$2'); }
+  window.live = function (r) {
+    if (!r || !r.tips) return gone(r && r.why);
+    got = Date.now(); document.body.classList.remove('old');
+    tip(r.tips[0]); $('more').replaceChildren(...r.tips.slice(1).map((t) => { const l = document.createElement('li'), b = document.createElement('b'), s = document.createElement('span'); b.textContent = t.title + '. '; s.textContent = t.text; l.append(b, s); return l; }));
+    const rpm = r.items.find((i) => i.id === 'rpm'); $('now').hidden = r.speed === null && !rpm; $('speed').textContent = r.speed === null ? '–' : r.speed;
+    $('rev').hidden = !rpm; if (rpm) { $('rpm').textContent = Number(rpm.value).toLocaleString('en-CA'); $('bar').className = 'bar ' + rpm.level; $('bar').firstElementChild.style.width = Math.min(100, rpm.n / rpm.hi * 100) + '%'; }
+    const list = r.items.filter((i) => i.id !== 'rpm').map(cell), g = $('grid'); if (list.length !== g.children.length || list.some((c, k) => g.children[k] !== c)) g.replaceChildren(...list);
+    const t = r.trip; $('trip').hidden = !t; if (t) { $('trip').replaceChildren(); const b = document.createElement('b'); b.textContent = 'This trip'; $('trip').append(b, ' ' + t.km + ' km, ' + t.time + (t.grade ? '. Grade so far: ' + t.grade : '')); }
+  };
+  function gone(why) {
+    if (Date.now() - got < 4000) return;                        // one late answer is no reason to blink
+    document.body.classList.add('old'); $('more').replaceChildren(); tip({ level: 'off', title: got ? 'Lost the HUD' : 'Looking for the HUD', text: why || 'These readings come from the Pi, so the car has to be on. It carries on by itself.' });
+  }
+  window.gone = gone;
+  if (app) app.ready();
+  else { let busy = false; setInterval(async () => { if (busy || document.hidden) return; busy = true; try { window.live(await (await fetch('/api/live')).json()); } catch (e) { gone(); } busy = false; }, 1000); }
+})();
+</script>
+</body>
+</html>

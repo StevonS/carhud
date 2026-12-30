@@ -7,9 +7,12 @@
 Covers: adapter setup, pairing with the on-screen code, trusting, reconnecting, now playing, media controls,
 volume, and iPhone notifications (ANCS) including a call's answer button.
 """
+import gzip
+import http.server
 import json
 import os
 import queue
+import socket
 import struct
 import subprocess
 import sys
@@ -34,6 +37,15 @@ def check(cond, what):
     print(('  ok    ' if cond else '  FAIL  ') + what)
     if not cond:
         failures.append(what)
+
+
+class Hud(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        b = self.path.encode() + b' ' + self.rfile.read(int(self.headers['Content-Length']))
+        self.send_response(200); self.send_header('Content-Length', str(5 + len(b))); self.end_headers(); self.wfile.write(b'POST ' + b)
+
+    def log_message(self, *a):
+        pass
 
 
 class Helper:
@@ -75,12 +87,32 @@ def main():
     mock.AddAdapter('hci0', 'raspberrypi')
     mock.AddDevice('hci0', ADDR, "Steven's iPhone")
 
-    env = dict(os.environ, CARHUD_BT_BUS='session', CARHUD_BT_NAME='CarHUD', CARHUD_BT_STATE='/tmp/carhud-test-bt.json', CARHUD_BT_RECONNECT='2')
+    env = dict(os.environ, CARHUD_BT_BUS='session', CARHUD_BT_NAME='CarHUD', CARHUD_BT_STATE='/tmp/carhud-test-bt.json', CARHUD_BT_RECONNECT='2', CARHUD_BT_RESCUE='1,900')
     try:
         os.unlink('/tmp/carhud-test-bt.json')
     except FileNotFoundError:
         pass
+    # the simulated BlueZ has no ProfileManager1, which the Android app's channel is registered with
+    dbus.Interface(bus.get_object('org.bluez', '/org/bluez'), 'org.freedesktop.DBus.Mock').AddMethods('org.bluez.ProfileManager1', [
+        ('RegisterProfile', 'osa{sv}', '', ''), ('UnregisterProfile', 'o', '', '')])
+    hud = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Hud)
+    threading.Thread(target=hud.serve_forever, daemon=True).start()
+    env['CARHUD_PORT'] = str(hud.server_port)
     h = Helper(env)
+
+    print('a phone that vanished in the middle of something')
+    sys.path.insert(0, os.path.dirname(HELPER))
+    import bt_link
+    a, b = socket.socketpair()
+    link = bt_link.Link(b.detach(), 1)
+    threading.Thread(target=lambda: swallow(link.send, 1, 200, b'x' * 5_000_000), daemon=True).start()      # nobody reads: it hangs
+    time.sleep(0.5)
+    real, socket.socket.shutdown = socket.socket.shutdown, lambda *_: (_ for _ in ()).throw(OSError('not connected'))        # and can't be woken
+    done = threading.Event()
+    threading.Thread(target=lambda: (link.close('it connected again'), done.set()), daemon=True).start()
+    check(done.wait(2), 'closing its line does not hold up the helper')
+    socket.socket.shutdown = real
+    a.close()
 
     print('adapter')
     st = h.wait(lambda m: m['t'] == 'state' and m.get('adapter'))
@@ -128,6 +160,42 @@ def main():
     h.send({'t': 'pair-reply', 'accept': False})
     pump_until(lambda: result)
     check('err' in result and 'Rejected' in result['err'], 'no on a screen rejects it')
+
+    print('Android app')
+    ours, theirs = socket.socketpair()
+    app = dbus.Interface(bus.get_object(h_name(bus, h), '/carhud/app'), 'org.bluez.Profile1')
+    app.NewConnection(dbus.ObjectPath(DEV), dbus.types.UnixFd(theirs.fileno()), dbus.Dictionary({}, signature='sv'))
+    theirs.close()
+    ours.settimeout(4)
+
+    def ask(rid, text):
+        z = gzip.compress(text.encode())
+        ours.sendall(struct.pack('>IHH', rid, 0, len(z)) + z)
+        f = ours.makefile('rb')
+        i, st, n = struct.unpack('>IHH', f.read(8))
+        return i, st, gzip.decompress(f.read(n))
+    check(ask(7, 'POST /api/rally/page\n{"by":1}') == (7, 200, b'POST /api/rally/page {"by":1}'), 'a paired phone\'s app reaches the HUD over Bluetooth')
+    check(ask(8, 'POST /api/system/reboot\n{}')[1] == 403, 'but not the Pi\'s system commands')
+    with open('/tmp/carhud-test-bt.json') as f:
+        check(ADDR in json.load(f)['app'], 'and the Pi will leave that phone\'s music alone from now on')
+    ours.close()
+    check(h.wait(lambda m: m['t'] == 'log' and 'app disconnected' in m['text']) is not None, 'notices the app going away')
+    check(h.wait(lambda m: m['t'] == 'log' and 'the radio is on again' in m['text'], timeout=9) is not None and bool(props.Get('org.bluez.Adapter1', 'Powered')), 'and when it does not come back, switches the radio off and on')
+    ours, theirs = socket.socketpair()
+    app.NewConnection(dbus.ObjectPath(DEV), dbus.types.UnixFd(theirs.fileno()), dbus.Dictionary({}, signature='sv'))
+    theirs.close()
+    ours.settimeout(4)
+    check(ask(9, 'POST /api/rally/page\n{"by":1}')[1] == 200, 'the app gets back in after that')
+    ours.close()
+    h.p.stdin.close(); h.p.wait(5)
+    time.sleep(0.3)
+    try:                                              # the first helper may have connected the phone already: start clean
+        dbus.Interface(bus.get_object('org.bluez', DEV), 'org.bluez.Device1').Disconnect()
+    except dbus.exceptions.DBusException:
+        pass
+    os.unlink('/tmp/carhud-test-bt.json')             # the rest is about a phone without the app
+    h = Helper(env)
+    h.wait(lambda m: m['t'] == 'state' and m.get('adapter'))
 
     print('reconnect')
     st = h.wait(lambda m: m['t'] == 'state' and any(d['connected'] for d in m['devices']), timeout=6)
@@ -231,11 +299,30 @@ def main():
     st = h.wait(lambda m: m['t'] == 'state' and not m['devices'])
     check(st is not None, 'forget removes the phone')
 
+    print('Bluetooth service restarted, adapter slow to come back')
+    for wait_for_adapter, how in ((2.5, 'by itself'), (0, 'when you press Pair')):
+        server.terminate(); server.wait(5)
+        check(h.wait(lambda m: m['t'] == 'state' and not m.get('adapter')) is not None, 'notices the service stopping')
+        server, _ = dbusmock.DBusTestCase.spawn_server_template('bluez5', {}, stdout=subprocess.DEVNULL, system_bus=False)
+        mock = dbus.Interface(bus.get_object('org.bluez', '/'), 'org.bluez.Mock')
+        time.sleep(wait_for_adapter)
+        mock.AddAdapter('hci0', 'raspberrypi')
+        if not wait_for_adapter:
+            h.send({'t': 'discoverable', 'on': True, 'seconds': 60})
+        check(h.wait(lambda m: m['t'] == 'state' and m.get('adapter'), timeout=6) is not None, 'finds the adapter ' + how)
+
     h.p.terminate()
     server.terminate()
     print()
     print('FAILED: %d' % len(failures) if failures else 'all passed')
     sys.exit(1 if failures else 0)
+
+
+def swallow(f, *a):
+    try:
+        f(*a)
+    except OSError:
+        pass
 
 
 def h_name(bus, h):

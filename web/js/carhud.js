@@ -11,8 +11,11 @@
   'use strict';
   const base = window.CARHUD_BASE || '';
 
-  function api(path, body) {
+  async function api(path, body, wait) {
     const opts = body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
+    // a long route shrinks to a quarter, which matters over Bluetooth
+    if (opts.body && opts.body.length > 20000 && window.CompressionStream) { opts.body = await new Response(new Blob([opts.body]).stream().pipeThrough(new CompressionStream('gzip'))).blob(); opts.headers['content-encoding'] = 'gzip'; }
+    if (wait) { const c = new AbortController(); opts.signal = c.signal; setTimeout(() => c.abort(), wait); }
     return fetch(base + path, opts).then((r) => r.json().catch(() => ({})));
   }
 

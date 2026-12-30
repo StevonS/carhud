@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.7.0
+What the rally HUD (the `rally` branch) learned, for everything the two share. The EVA HUD itself is unchanged.
+- **Android app** over Bluetooth, the same one: location with the screen off, trips, live readings, the Garage, a Drive screen, colour schemes.
+- **Update from the phone**: the Pi downloads the new version over Bluetooth with the phone's mobile data. After this update it needs no password.
+- **Trips**: every drive recorded and graded, with a map and graphs. If Bluetooth drops, the phone hands over the missing part of the route later.
+- **OBD** comes back by itself after a drop, and one missing reading no longer holds up the others.
+- **Bluetooth**: steadier on a Pi 3 Model B (slower line to the chip; restart the Pi once), restarts a stuck chip, and Wi-Fi rests while the app is connected. `carhud bluetooth` explains drops.
+- **Wi-Fi** switches between home and the car's hotspot by itself, all the time. Setup asks for the hotspot's password; `carhud wifi password` changes it. A bad one no longer stops an update, and an unfinished update is done again.
+- **Google Maps'** next turn on the HUD, through the app. Saved routes and GPX files on the phone page.
+- The demo no longer starts by itself once the HUD has been in a real car.
+
 ## 2.6.0
 - Gears: `carhud gears learn` learns your car's gears by driving through them (each held steady for a few
   seconds), so tyre wear and speedometer error don't matter. Saved in ~/.carhud/gears.json and used

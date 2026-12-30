@@ -11,11 +11,13 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { spawn, execFileSync } = require('child_process');
+const { spawn, execFile, execFileSync } = require('child_process');
 const { EventEmitter } = require('events');
 const { PIDS, hex2, supportedFrom } = require('./pids');
 
 const BAUDS = [38400, 115200, 9600, 230400, 500000];
+const SILENT = 3000;         // no reading at all for this long: the car counts as gone, and is looked for again
+const BENCH = 30000;         // a reading that got no answer three times in a row rests this long
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The adapter's device: OBD_DEVICE, or the first USB serial port that looks like one. */
@@ -41,7 +43,7 @@ class Port extends EventEmitter {
         this.fd = fs.openSync(dev, fs.constants.O_RDWR | fs.constants.O_NOCTTY | fs.constants.O_NONBLOCK);
         const args = ['-F', dev, 'raw', '-echo', '-echoe', '-echok', '-echoctl', '-echoke', 'cs8', '-cstopb', '-parenb', 'clocal', '-crtscts', '-ixon', '-ixoff', 'min', '1', 'time', '0'];
         if (baud) args.splice(2, 0, String(baud));
-        execFileSync('stty', args, { stdio: 'ignore' });
+        execFileSync('stty', args, { stdio: 'ignore', timeout: 3000 });
         this.cat = spawn('cat', [dev], { stdio: ['ignore', 'pipe', 'ignore'] });
         this.cat.stdout.on('data', (d) => this.emit('data', d));
         this.cat.on('exit', () => { this.cat = null; this.emit('gone'); });
@@ -71,6 +73,10 @@ class Elm327 extends EventEmitter {
         this.round = 0;
         this.roundHz = 0;
         this.noData = {};
+        this.bench = {};
+        this.run = 0;
+        this.good = null;           // the device and speed that worked last
+        this.deaf = 0;              // times in a row the adapter itself didn't answer
         this.stopped = false;
     }
 
@@ -82,7 +88,7 @@ class Elm327 extends EventEmitter {
         this.emit('state', s, this.detail);
     }
 
-    start() { this.stopped = false; this._loop(); }
+    start() { this.stopped = false; this._loop(++this.run); }
     stop() { this.stopped = true; this._closePort(); this._setState('off'); }
     reconnect() { this.log('info', 'reconnect requested'); this._closePort(); }
 
@@ -101,6 +107,25 @@ class Elm327 extends EventEmitter {
             };
             try { this.port.write(c + '\r'); } catch (e) { this.waiter = null; clearTimeout(t); reject(e); }
         });
+    }
+
+    /** Waits for the adapter's '>' without asking anything; true if it came. */
+    _prompt(ms) {
+        return new Promise((resolve) => {
+            if (!this.port || this.waiter) return resolve(false);
+            const t = setTimeout(() => { this.waiter = null; resolve(false); }, ms);
+            this.waiter = { resolve: () => { clearTimeout(t); resolve(true); }, reject: () => { clearTimeout(t); resolve(false); } };
+        });
+    }
+    /** After an answer that didn't come in time: lets the late one pass, or it would be taken for the answer to the next
+     *  question, and so on for good. False: the adapter itself doesn't react any more. */
+    async _resync() {
+        if (await this._prompt(1500)) return true;
+        if (!this.port) return false;
+        try { this.port.write(' '); } catch (e) { return false; }                 // any character stops what it's doing
+        await this._prompt(700);
+        for (let n = 0; n < 2 && this.port; n++) { const r = await this.cmd('ATI', 1200).catch(() => []); if (/ELM|OBD|STN|v\d\.\d/i.test(r.join(' '))) return true; }
+        return false;
     }
 
     _onData(d) {
@@ -123,7 +148,9 @@ class Elm327 extends EventEmitter {
     }
 
     async _probe(dev) {
-        const bauds = this.cfg.OBD_BAUD && this.cfg.OBD_BAUD !== 'auto' ? [Number(this.cfg.OBD_BAUD)] : (/ttyACM/.test(fs.realpathSync(dev)) ? [0] : BAUDS);
+        const bauds = this.cfg.OBD_BAUD && this.cfg.OBD_BAUD !== 'auto' ? [Number(this.cfg.OBD_BAUD)] : (/ttyACM/.test(fs.realpathSync(dev)) ? [0] : BAUDS.slice());
+        // the speed that worked goes first, and alone the first few times: an adapter that's coming back is found sooner
+        if (this.good && this.good.dev === dev && bauds.includes(this.good.baud)) { bauds.splice(bauds.indexOf(this.good.baud), 1); bauds.unshift(this.good.baud); if (this.deaf % 4) bauds.length = 1; }
         for (const b of bauds) {
             try {
                 this._open(dev, b);
@@ -132,7 +159,7 @@ class Elm327 extends EventEmitter {
                 await sleep(300);
                 this.rx = '';
                 const r = (await this.cmd('ATI', 1500)).join(' ');
-                if (/ELM|OBD|STN|v\d\.\d/i.test(r)) { this.info.baud = b || 'usb'; this.info.version = r; return true; }
+                if (/ELM|OBD|STN|v\d\.\d/i.test(r)) { this.info.baud = b || 'usb'; this.info.version = r; this.good = { dev, baud: b }; return true; }
             } catch (e) { /* wrong speed: try the next */ }
         }
         this._closePort();
@@ -140,9 +167,10 @@ class Elm327 extends EventEmitter {
     }
 
     async _init() {
+        this.multi = this.cfg.OBD_MULTI !== '0';
         await this.cmd('ATZ', 4000).catch(() => {});
         await sleep(500);
-        for (const c of ['ATE0', 'ATL0', 'ATS0', 'ATH0', 'ATAT2', 'ATST64', 'ATSP' + (this.cfg.OBD_PROTOCOL || '0')]) {
+        for (const c of ['ATE0', 'ATL0', 'ATS0', 'ATH0', 'ATAT1', 'ATST64', 'ATSP' + (this.cfg.OBD_PROTOCOL || '0')]) {
             await this.cmd(c, 1500).catch(() => {});
         }
         const v = await this.cmd('ATRV', 1500).catch(() => []);
@@ -222,7 +250,7 @@ class Elm327 extends EventEmitter {
     }
 
     _plan() {
-        const has = (p) => this.supported.indexOf(p) >= 0 && (this.noData[p] || 0) < 3;
+        const now = Date.now(), has = (p) => this.supported.indexOf(p) >= 0 && !(this.bench[p] > now);
         const r = this.round;
         const list = Object.keys(PIDS).map(Number).filter((p) => has(p) && (PIDS[p].tier === 1 || (PIDS[p].tier === 2 && r % 3 === 0) || (PIDS[p].tier === 3 && r % 12 === 0)));
         const drop = [];
@@ -243,31 +271,40 @@ class Elm327 extends EventEmitter {
     }
 
     async _poll() {
-        let errors = 0, t0 = Date.now(), n0 = 0;
+        let errors = 0, odd = 0, t0 = Date.now(), n0 = 0, heard = Date.now();
         while (this.port && !this.stopped) {
             const pids = this._plan();
             const groups = [];
             if (this.multi) for (let i = 0; i < pids.length; i += 6) groups.push(pids.slice(i, i + 6));
             else pids.forEach((p) => groups.push([p]));
+            if (!groups.length) { this.info.lastError = 'no readings left'; return 'lost'; }
             for (const g of groups) {
-                if (!this.port) return;
+                if (!this.port) return 'closed';
                 const req = '01' + g.map(hex2).join('');
                 let lines;
-                try { lines = await this.cmd(req, 1000); } catch (e) { if (!this.port) return; lines = [e.message]; }
+                try { lines = await this.cmd(req, 1000); } catch (e) {
+                    if (!this.port) return 'closed';
+                    this.info.lastError = e.message;
+                    if (!/^timeout/.test(e.message) || !await this._resync()) return this.port ? 'dead' : 'closed';
+                    lines = [e.message];
+                }
                 const now = Date.now();
                 const joined = lines.join(' ');
+                if (/ELM327|LV RESET/i.test(joined)) { this.info.lastError = 'the adapter restarted'; return 'reset'; }        // its supply dipped: it forgot its settings
+                if (now - heard > SILENT) { this.info.lastError = joined.slice(0, 60) || 'no answer'; return 'lost'; }
                 if (/UNABLE TO CONNECT|CAN ERROR|BUS ERROR|BUS BUSY|ERROR|timeout/i.test(joined)) {
                     if (++errors >= 5) { this.info.lastError = joined; return 'lost'; }
                     continue;
                 }
                 const got = g.length === 1 ? (() => { const b = this._bytesFor(lines, g[0], PIDS[g[0]].bytes); return b ? { [g[0]]: b } : {}; })() : this._parseMulti(lines, g);
                 if (g.length > 1 && !Object.keys(got).length && !/NO DATA/.test(joined)) {
+                    if (++odd < 6) continue;                    // a garbled one now and then is no reason to go slower for good
                     this.log('warn', 'multi-PID answers do not parse here ("' + joined.slice(0, 60) + '"), asking one at a time');
                     this.multi = false;
                     break;
                 }
-                g.forEach((p) => { if (got[p]) this._store(p, got[p], now); else this.noData[p] = (this.noData[p] || 0) + 1; });
-                if (Object.keys(got).length) errors = 0;
+                g.forEach((p) => { if (got[p]) this._store(p, got[p], now); else if ((this.noData[p] = (this.noData[p] || 0) + 1) >= 3) { this.noData[p] = 0; this.bench[p] = now + BENCH; } });
+                if (Object.keys(got).length) { errors = odd = 0; heard = now; }
             }
             if (this.round % 20 === 0) {
                 const v = await this.cmd('ATRV', 1000).catch(() => []);
@@ -281,31 +318,46 @@ class Elm327 extends EventEmitter {
         return 'closed';
     }
 
-    async _loop() {
-        while (!this.stopped) {
+    async _loop(run) {
+        const on = () => !this.stopped && run === this.run;
+        while (on()) {
             try {
                 const dev = findDevice(this.cfg.OBD_DEVICE);
-                if (!dev) { this._setState('searching', 'no adapter plugged in'); await sleep(3000); continue; }
+                if (!dev) { this.deaf = 0; this._setState('searching', 'no adapter plugged in'); await sleep(3000); continue; }
                 this._setState('connecting', dev);
                 this.info = { device: dev };
                 if (!await this._probe(dev)) {
+                    if (!on()) break;
+                    // plugged in but deaf: what pulling the cable out and in again does, by itself
+                    if ([2, 6, 15].includes(++this.deaf) && fs.existsSync(dev)) { this.log('warn', 'the adapter does not react: restarting its USB connection'); await usbReset(dev).then((r) => this.log('info', 'USB: ' + r)); }
                     this._setState('searching', 'no ELM327 answer on ' + dev + ' (wrong device or baud?)');
-                    await sleep(5000); continue;
+                    await sleep(this.deaf < 5 ? 1500 : 5000); continue;
                 }
+                this.deaf = 0;
                 await this._init();
-                while (this.port && !this.stopped) {
+                let misses = 0;
+                while (this.port && on()) {
                     if (!await this._connectCar()) {
+                        if (!this.port) break;
+                        misses++;
+                        if (/^timeout/.test(this.info.lastError || '') && !await this._resync()) { this._dead(); break; }
                         this._setState('waiting', 'adapter OK, car not answering: ignition off? ' + (this.info.lastError || ''));
                         const v = await this.cmd('ATRV', 1500).catch(() => []);
                         this.info.volts = parseFloat(v[0]) || this.info.volts;
                         this.values = this.info.volts ? { volts: this.info.volts } : {};
                         this.emit('data', this.values);
-                        await sleep(4000); continue;
+                        if (misses % 3 === 0 || /ELM327|LV RESET/i.test(this.info.lastError || '')) await this._init();      // it may have forgotten its settings, or be stuck on a wrong protocol
+                        await sleep(misses < 4 ? 800 : 4000); continue;
                     }
                     this._setState('live', this.info.protocol);
-                    this.values = {}; this.stamps = {}; this.noData = {}; this.round = 0;
-                    const why = await this._poll();
-                    if (why === 'lost') this._setState('waiting', 'car stopped answering: ' + (this.info.lastError || ''));
+                    this.values = {}; this.stamps = {}; this.noData = {}; this.bench = {}; this.round = 0;
+                    if (misses) this.log('info', 'readings are back');
+                    const since = Date.now(), why = await this._poll();
+                    misses = 1;
+                    if (why === 'dead') { this._dead(); break; }
+                    if (why === 'lost' || why === 'reset') this._setState('waiting', 'car stopped answering: ' + (this.info.lastError || ''));
+                    if (why === 'reset') await this._init();
+                    if (Date.now() - since < 5000) await sleep(1000);                    // it answers, but gives nothing: don't race
                 }
             } catch (e) {
                 this.log('warn', e.message);
@@ -315,17 +367,24 @@ class Elm327 extends EventEmitter {
         }
     }
 
+    _dead() { this.log('warn', 'the adapter stopped reacting (' + (this.info.lastError || '') + '): opening it again'); this._closePort(); this._setState('connecting', 'adapter stopped reacting'); }
+
     snapshot() {
         const now = Date.now();
         return {
             state: this.state, detail: this.detail, info: this.info, multi: this.multi, roundHz: this.roundHz,
             pids: Object.keys(PIDS).map(Number).filter((p) => this.supported.indexOf(p) >= 0).map((p) => {
                 const d = PIDS[p];
-                return { pid: hex2(p), name: d.name, label: d.label, unit: d.unit, value: this.values[d.name], age: this.stamps[d.name] ? now - this.stamps[d.name] : null, hz: this.rates[d.name] ? Math.round(this.rates[d.name] * 10) / 10 : null, dead: (this.noData[p] || 0) >= 3 };
+                return { pid: hex2(p), name: d.name, label: d.label, unit: d.unit, value: this.values[d.name], age: this.stamps[d.name] ? now - this.stamps[d.name] : null, hz: this.rates[d.name] ? Math.round(this.rates[d.name] * 10) / 10 : null, dead: this.bench[p] > now };
             }),
             supported: this.supported.map(hex2),
         };
     }
+}
+
+/** starts the adapter's USB connection again (tools/usb_reset.py); says how that went */
+function usbReset(dev) {
+    return new Promise((r) => execFile('python3', [path.join(__dirname, '../../tools/usb_reset.py'), dev], { timeout: 8000 }, (e, out, err) => r(String(e ? err || e.message : out).trim().split('\n').pop())));
 }
 
 module.exports = { Elm327, findDevice };

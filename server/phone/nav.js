@@ -81,6 +81,7 @@ class Nav {
         scan(this.idx - 5, this.idx + 60);
         if (!best || best.dist > 80) scan(1, c.length);
         this.idx = best.i;
+        this.doneExact = best.at;
         const done = best.at, left = Math.max(0, this.total - done);
         const off = best.dist > Math.max(45, (fix.accuracy || 0) * 1.5);
         this.offCount = off ? this.offCount + 1 : 0;
@@ -107,7 +108,7 @@ class Nav {
 
     state() {
         if (!this.route) return null;
-        return { dest: this.route.dest, distance: Math.round(this.total), duration: this.route.duration, coords: this.route.coords, steps: this.route.steps, progress: this.progress };
+        return { dest: this.route.dest, distance: Math.round(this.total), duration: this.route.duration, coords: this.route.coords, steps: this.route.steps, fixed: !!this.route.fixed, progress: this.progress };
     }
 
     /** A pretend drive along the route, for testing at the desk: calls fix() every half second. */

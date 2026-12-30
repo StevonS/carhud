@@ -1,0 +1,42 @@
+/* app.css: the RallyHUD app's look, for its own screens (android/home.html) and the pages it opens (/phone, /trips).
+ * Taken from the HUD: night blue, stage yellow for what's chosen, Barlow Condensed for names and numbers.
+ * Sections are divided by a line, not boxed; only things you can tap have a filled shape. Goes after carhud.css. */
+@font-face { font-family: 'Barlow Condensed'; font-weight: 600; src: url(/fonts/barlow-condensed-latin-600-normal.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: 'Barlow Condensed'; font-weight: 700; src: url(/fonts/barlow-condensed-latin-700-normal.woff2) format('woff2'); font-display: swap; }
+:root {
+  --bg: #14202b; --panel: #1c2c3a; --panel2: #243747; --line: #2f4557; --text: #f3f6f8; --dim: #a9b7c2; --ink2: #a9b7c2;
+  --accent: #ffd21f; --accent2: #ffd21f; --on: #14202b; --ok: #62d592; --warn: #ff9d4d; --err: #ff8377; --blue: #5cc0ff; --radius: 14px;
+  --head: 'Barlow Condensed', 'Arial Narrow', system-ui, sans-serif;
+  /* press: a button held down; mark: the accent as text or a drawing; onwarn: text on orange; s1-s3, track, ramp: the trips' graphs and map */
+  --press: #2d4356; --accent-press: #e6bb0f; --mark: var(--accent); --onwarn: #1b1206; --scheme: dark;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --grid: #2b3f50; --track: #2b3f50; --hover: #6aabf1; --ramp: #1757ac, #1b64be, #2370cd, #338ced, #519ced, #6aabf1, #84b9f3, #9dc8f7, #b6d5f8, #cce3fd;
+}
+/* the other colour schemes. Java's Look.java has the same names and backgrounds */
+:root[data-look=rally] { --bg: #0a1f5c; --panel: #122b73; --panel2: #1c3a8f; --line: #3553ab; --text: #ffffff; --dim: #bccaf0; --ink2: #bccaf0; --accent: #ffe600; --accent2: #ffe600; --on: #0a1f5c; --ok: #6be39b; --warn: #ffa64d; --err: #ff9d94; --blue: #7fd0ff; --press: #274aa8; --accent-press: #e3cc00;
+  --s1: #5b9ff5; --s2: #e8762e; --s3: #18b894; --grid: #2a469c; --track: #2a469c; --hover: #9cc6fb; --ramp: #4d8ae8, #5b96ec, #6aa2ef, #7aaef2, #8bb9f4, #9cc4f6, #aecff8, #c0dafa, #d2e5fc, #e6f0fe; }
+:root[data-look=carbon] { --bg: #141414; --panel: #202020; --panel2: #2c2c2c; --line: #404040; --text: #f5f5f5; --dim: #b8b8b8; --ink2: #b8b8b8; --accent: #ff8a1f; --accent2: #ff8a1f; --on: #1a0d00; --warn: #ffd34d; --err: #ff7b72; --press: #3a3a3a; --accent-press: #e47512; --grid: #333333; --track: #3a3a3a; }
+:root[data-look=forest] { --bg: #14231c; --panel: #1c3127; --panel2: #264135; --line: #385a4b; --text: #f2f7f4; --dim: #aec4b9; --ink2: #aec4b9; --accent: #c9e85c; --accent2: #c9e85c; --on: #14231c; --press: #31523f; --accent-press: #b2d043; --grid: #2b4539; --track: #2f4c3f; }
+:root[data-look=snow] { --bg: #f4f6f8; --panel: #e5eaef; --panel2: #d8dfe6; --line: #bfcad4; --text: #14202b; --dim: #4a5a68; --ink2: #4a5a68; --accent: #ffd21f; --accent2: #ffd21f; --on: #14202b; --ok: #14703a; --warn: #9c4f00; --err: #b3261e; --blue: #0b5cab; --press: #c6d0da; --accent-press: #e6bb0f; --mark: #7a5c00; --onwarn: #ffffff; --scheme: light;
+  --s1: #2370cd; --s2: #c9520f; --s3: #00806a; --grid: #d3dbe2; --track: #c9d2da; --hover: #1757ac; --ramp: #9dc8f7, #84b9f3, #6aabf1, #519ced, #338ced, #2b7fdd, #2370cd, #1b64be, #1757ac, #114489; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { color-scheme: var(--scheme); margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+h1, h2, h3 { font-family: var(--head); font-weight: 700; line-height: 1.1; margin: 0; text-wrap: balance; }
+h1 { font-size: 30px; } h2, .card > h2, .card h2 { font: 700 25px/1.1 var(--head); letter-spacing: 0; text-transform: none; color: var(--text); margin: 0; }
+.card > h2 { margin-bottom: 14px; }
+.card svg { overflow: visible; }
+p { margin: 0; } .muted, .note { color: var(--dim); } .note { font-size: 14px; line-height: 1.5; margin-top: 10px; }
+.card { background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; margin: 0; padding: 24px 0; }
+button, .btn { font: 600 16px/1.2 system-ui, Roboto, sans-serif; min-height: 48px; padding: 10px 18px; border: 0; border-radius: var(--radius); background: var(--panel2); color: var(--text); text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
+button:hover { border-color: transparent; } button:active, .btn:active { background: var(--press); transform: none; }
+button.primary, button.on { background: var(--accent); color: var(--on); } button.primary:active, button.on:active { background: var(--accent-press); }
+button.danger { color: var(--err); } button:disabled { opacity: .45; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+select, input[type=search], input[type=text] { font: 16px/1.2 system-ui, Roboto, sans-serif; min-height: 48px; border: 0; border-radius: var(--radius); background: var(--panel2); color: var(--text); padding: 10px 14px; }
+select { appearance: none; -webkit-appearance: none; padding-right: 38px; background: var(--panel2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' fill='none' stroke='%23a9b7c2' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 2 5 5 5-5'/%3E%3C/svg%3E") no-repeat right 14px center; }
+::placeholder { color: var(--dim); opacity: 1; }
+.pill { font-size: 14px; padding: 0; background: none !important; color: var(--dim); gap: 7px; } .pill::before { width: 9px; height: 9px; } .pill.ok { color: var(--ok); } .pill.warn { color: var(--warn); } .pill.bad { color: var(--err); }
+.hidden { display: none !important; }
+.top { display: flex; align-items: center; gap: 12px; min-height: 56px; } .top .grow { flex: 1; }
+.back { flex: none; width: 48px; height: 48px; margin-left: -14px; padding: 0; background: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--text); }
+.back:active { background: var(--panel2); } .back svg { width: 24px; height: 24px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
