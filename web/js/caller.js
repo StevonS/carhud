@@ -1,5 +1,5 @@
 /* caller.js: decides when the co-driver speaks and what is said.
- *   const c = new Caller();  c.update({ at, speed, notes, length, timing }) -> null or ['caution', 'three left', 'into two right', '200']
+ *   const c = new Caller();  c.update({ at, speed, notes, length, timing, short }) -> null or ['caution', 'three left', 'into two right', '200']
  * Every string is a recorded phrase (sounds/voices). Notes are remembered by where they are on the ground,
  * so a route or road that gets re-read a few metres differently isn't called twice.
  */
@@ -7,6 +7,13 @@
   'use strict';
   const P = root.Pacenotes || require('./pacenotes.js').Pacenotes;
   const LEAD = { early: 8.5, normal: 6.5, late: 5 };          // seconds before the bend
+  /* short calls: only the next bend and its caution, close to it. A bend that needs real braking still comes sooner:
+     in time to hear it and slow down gently, but never sooner than a full call would */
+  const NEAR = { early: 5, normal: 4, late: 3 };
+  function shortLead(n, v, timing, full) {
+    const vc = P.comfort(n) / 3.6, slow = v > vc ? (v * v - vc * vc) / (2 * 2) + 2.5 * v : 0;
+    return Math.min(full, Math.max(45, v * (NEAR[timing] || NEAR.normal), slow));
+  }
   const GAPS = [50, 60, 70, 80, 90, 100, 150, 200, 250, 300, 350, 400, 450, 500];
 
   class Caller {
@@ -25,13 +32,15 @@
         if (care === 3 && !old.urgent) { old.urgent = true; return ['triple caution', P.speech(n)]; }
         return null;
       }
-      if (dist > Math.max(70, v * (LEAD[s.timing] || LEAD.normal))) return null;
+      const full = Math.max(70, v * (LEAD[s.timing] || LEAD.normal));
+      if (dist > (s.short ? shortLead(n, v, s.timing, full) : full)) return null;
       const say = [];
       if (care) say.push(['', 'caution', 'double caution', 'triple caution'][care]);
       let k = i, last = n;
       say.push(P.speech(n));
       const mark = (m) => this.done.push({ x: m.x, y: m.y, dir: m.dir, t: now, urgent: m === n && care === 3 });
       mark(n);
+      if (s.short) return say;                                 // the next bend gets its own call
       while (last.gap !== null && last.gap < 45 && s.notes[k + 1] && k - i < 2 && !s.notes[k + 1].junction) { k++; last = s.notes[k]; say.push('into ' + P.speech(last)); mark(last); }
       const run = last.gap === null ? null : last.gap;
       if (run !== null && run > 520) say.push('then flat');

@@ -41,6 +41,19 @@ ok('a normal drive: each bend called once, before it, no triple caution', () => 
 });
 ok('arriving too fast: triple caution', () => { const s = drive(true).out.flatMap((x) => x[1]); all(s, 'hot'); assert(s.includes('triple caution')); });
 
+ok('short calls: one bend each, every bend, closer than a full call, no distances', () => {
+    const run = (short) => { const d = new Stage.Drive(), c = new Caller(), out = []; let t = 0; while (!d.laps && t < 400) { d.step(0.05); t += 0.05; const n = d.notes.find((x) => x.at > d.at), s = c.update({ at: d.at, speed: d.v * 3.6, notes: d.notes, timing: 'normal', short }, t); if (s) out.push({ s, sec: (n.at - d.at) / d.v }); } return { out, d }; };
+    const { out, d } = run(true), full = run(false).out; all(out.flatMap((x) => x.s), 'short');
+    assert.strictEqual(out.length, d.notes.length); assert(out.length > full.length);
+    out.forEach((x) => { assert(x.s.length <= 2 && !/into|flat|^\d/.test(x.s.join('|')), x.s.join()); assert.strictEqual(x.s.filter((y) => /left|right/.test(y)).length, 1); assert(x.s[0] !== 'triple caution'); });
+    const mean = (l) => l.reduce((q, x) => q + x.sec, 0) / l.length; assert(mean(out) < mean(full) - 1, mean(out) + ' ' + mean(full));
+});
+ok('short calls: a hairpin at speed still comes in time to slow down', () => {
+    const at = (radius, kmh, short) => { const n = { at: 1000, x: 0, y: 0, dir: 1, grade: radius < 20 ? 1 : 6, radius, hairpin: radius < 20, mods: [], gap: null }, c = new Caller(); for (let a = 0; a < 1000; a++) if (c.update({ at: a, speed: kmh, notes: [n], timing: 'normal', short }, a / 20)) return 1000 - a; return 0; };
+    assert(at(300, 80, true) < 95 && at(300, 80, false) > 140); assert(at(300, 50, true) < 60);      // easy bend: about 4 seconds
+    [50, 80, 100].forEach((v) => { const m = at(12, v, true), vc = Math.sqrt(0.3 * 9.81 * 12), w = v / 3.6; assert(m <= at(12, v, false)); if (v <= 80) assert((w * w - vc * vc) / (2 * (m - 1.5 * w)) < 3, v + ': ' + m); });
+});
+
 /* a small town: Main St runs north, bends right; Side St leaves it; it ends at a T with Cross Rd */
 const k = 111195, lat0 = 43.36, lon0 = -80.31, ll = (x, y) => [lon0 + x / (k * Math.cos(lat0 * Math.PI / 180)), lat0 + y / k];
 const bend = []; for (let a = 0; a <= 60; a += 6) bend.push(ll(60 - 60 * Math.cos(a * Math.PI / 180), 400 + 60 * Math.sin(a * Math.PI / 180)));

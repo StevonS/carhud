@@ -191,7 +191,7 @@ These are remembered on each phone. Set the phone's brightness to full, and Auto
 **The phone app** over Wi-Fi: `https://carhud.local:8443/phone/`, or `https://10.42.0.1:8443/phone/` in the car:
 - **Show HUD**: the live HUD full-screen on the phone. Handy without a display, and with **Mirror** a phone lying on the dash works as a reflection HUD.
 - **Share location**: the phone's GPS gives the HUD its speed and G-forces when there's no OBD. *Auto* switches to it by itself; OBD still wins when connected.
-- **HUD page**, **Co-driver**: change the page, voice, volume and how early calls come.
+- **HUD page**, **Co-driver**: change the page, voice, volume, how early calls come, and full or short calls.
 - **Saved routes**: save the route you're on, add a GPX file, drive either way round. A saved route is followed exactly; leaving it doesn't plan a new one.
 - **Navigate**: search a place and the phone plans the route with its own mobile data (OpenStreetMap's Nominatim + OSRM). The Pi then follows it. The next turn and distance show on the HUD's Map page. The desk's **Navigate** app shows the turn, distance left, arrival time and a route map. Leaving the route makes the phone find a new one.
 - Keep the page open while driving: phones stop sharing location from background pages. The app keeps the screen on.

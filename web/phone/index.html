@@ -96,6 +96,8 @@
   <label class="fld">Voice <select id="voiceId"></select></label>
   <label class="fld">Volume <select id="voiceVolume"></select></label>
   <label class="fld">Calls come <select id="timing"></select></label>
+  <label class="fld">Each call says <select id="calls"></select></label>
+  <div class="note">Next bend only: just that bend and any caution, said closer to it. Bends in quick succession each get their own call, so there's less warning of the second one.</div>
   <div class="note" id="roadsNote">With no route set, this phone downloads the roads around you so the co-driver can still read the bends.</div>
 </section>
 
@@ -216,8 +218,8 @@
     of('page').options.forEach(([id, n]) => $('#pages').append(h('button', { class: v.page === id ? 'on' : '', onclick: () => api('/api/rally/page', { page: id }) }, n)));
     $('#voiceOn').textContent = v.voice ? 'Voice on' : 'Voice off'; $('#voiceOn').classList.toggle('primary', v.voice);
     $('#voiceOn').onclick = () => setting('voice', !v.voice);
-    ['voiceId', 'voiceVolume', 'timing', 'speedTrim'].forEach((k) => {
-      const s = of(k), box = $('#' + k); box.innerHTML = '';
+    ['voiceId', 'voiceVolume', 'timing', 'calls', 'speedTrim'].forEach((k) => {
+      const s = of(k), box = $('#' + k); if (!s) { box.closest('label').style.display = 'none'; return; } box.innerHTML = '';
       (s.options || s.steps.map((x) => [x, k === 'speedTrim' ? (x > 0 ? '+' + x + '%' : x ? '−' + -x + '%' : 'No change') : x + '%'])).forEach(([id, n]) => { const o = h('option', { value: id }, n); o.selected = v[k] === id; box.append(o); });
       box.onchange = () => setting(k, s.steps ? Number(box.value) : box.value);
     });

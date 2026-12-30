@@ -1,5 +1,8 @@
 # Changelog
 
+## RallyHUD 1.21.0
+- **Short calls** for the co-driver (Routes and settings, Co-driver, "Each call says"): only the next bend and any caution, about 4 seconds before it, without the joined bends and the distance after. A bend that needs real braking still comes sooner.
+
 ## RallyHUD 1.20.1, app 8.2
 - Fixed: after changing the HUD in the app, changing back did nothing until the app was opened again.
 

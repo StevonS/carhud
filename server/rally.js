@@ -36,13 +36,14 @@ class Rally extends EventEmitter {
             { key: 'voiceId', label: 'Voice', type: 'choice', options: this.voices.map((v) => [v.id, v.name]) },
             { key: 'voiceVolume', label: 'Voice volume', type: 'number', unit: '%', steps: [20, 40, 60, 80, 100, 125, 150] },
             { key: 'timing', label: 'Calls come', type: 'choice', options: [['early', 'Early'], ['normal', 'Normal'], ['late', 'Late']] },
+            { key: 'calls', label: 'Each call says', type: 'choice', options: [['full', 'Everything'], ['short', 'Next bend only']] },
             { key: 'gearbox', label: 'Gearbox', type: 'choice', options: [['cvt', 'CVT (no gear shown)'], ['manual', 'Manual']] },
             { key: 'speedTrim', label: 'Match my speedometer', type: 'number', unit: '%', steps: [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8] },
             { key: 'redline', label: 'Redline', type: 'number', unit: 'rpm', steps: [5500, 5800, 6000, 6200, 6500, 6800, 7000, 7500, 8000] },
             { key: 'coolantMax', label: 'Coolant warning', type: 'number', unit: '°C', steps: [100, 104, 108, 112, 116, 120] },
             { key: 'oilMax', label: 'Oil warning', type: 'number', unit: '°C', steps: [115, 120, 125, 130, 135, 140, 145] },
         ];
-        this.set = { page: 'codriver', voice: true, voiceId: 'ross', voiceVolume: 100, timing: 'normal', gearbox: 'cvt', speedTrim: 0, redline: 6000, coolantMax: 112, oilMax: 135 };
+        this.set = { page: 'codriver', voice: true, voiceId: 'ross', voiceVolume: 100, timing: 'normal', calls: 'full', gearbox: 'cvt', speedTrim: 0, redline: 6000, coolantMax: 112, oilMax: 135 };
         try { const s = JSON.parse(fs.readFileSync(this.file, 'utf8')); Object.keys(this.set).forEach((k) => { if (this._valid(k, s[k])) this.set[k] = s[k]; }); } catch (e) { /* first run */ }
         this.settings = { schema: this.schema, values: this.set };
         this.state = 'stopped'; this.status = '';
@@ -190,7 +191,7 @@ class Rally extends EventEmitter {
         if (T.started) { T.seconds += dt; T.driven += v.speed / 3.6 * dt; if (Math.floor(T.driven / 1000) > T.splits.length) T.splits.push(Math.round(T.seconds * 10) / 10); }
         const at = this._where(now, v.speed), road = this.road;
         if (at !== null && road && this.set.voice && this.n % 3 === 0) {
-            const say = this.caller.update({ at, speed: v.speed, notes: road.notes, timing: this.set.timing }, now / 1000);
+            const say = this.caller.update({ at, speed: v.speed, notes: road.notes, timing: this.set.timing, short: this.set.calls === 'short' }, now / 1000);
             if (say) this.emit('call', say);
         }
         if (this.n % (this.quiet ? 8 : 2)) return;       // quiet: the other HUD is on, and this only feeds the phone
