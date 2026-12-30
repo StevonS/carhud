@@ -1,5 +1,11 @@
 # Changelog
 
+## RallyHUD 1.18.0, app 7.0
+- **The app is for the whole car now.** Its home screen starts with your car, its odometer and what's due; the HUD's pages come below that.
+- **Garage**, on the phone, without the Pi: what a 2024 WRX with the CVT needs and when (Subaru Canada's schedule, with a plan for hard use), a log of what was done, checklists, what's worth getting, warranty dates and the car's numbers. Recorded trips move the odometer on. Reminders come as a notification; Android Auto has a Garage tab.
+- The garage keeps a copy in the phone's Downloads (`RallyHUD-garage.json`), which can be sent and restored.
+- The upkeep on the Trips page follows the same schedule.
+
 ## RallyHUD 1.17.0
 - **Bluetooth on a Pi 3 Model B**: the line between the Pi and its own Bluetooth chip runs slower (460800), because this board has no flow control on it and loses bytes when it's busy. A real drive showed 4,310 broken messages in 21 minutes, with the phone dropping out along with them. The update puts one line in `config.txt` (the old file stays next to it as `config.txt.before-rallyhud`) and asks for one restart.
 - The connection report counts what went wrong by kind and per minute, and shows the line's speed.

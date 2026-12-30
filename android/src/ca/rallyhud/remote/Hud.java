@@ -29,6 +29,8 @@ final class Hud implements HudClient.Opener {
 
     /** the phone's copies of the trips */
     final TripStore trips;
+    /** the car's upkeep */
+    final Garage garage;
     private final ExecutorService copies = Executors.newSingleThreadExecutor();
     private final java.util.concurrent.atomic.AtomicBoolean copying = new java.util.concurrent.atomic.AtomicBoolean();
     private volatile boolean near;             // the last sync over Wi-Fi got through
@@ -36,6 +38,7 @@ final class Hud implements HudClient.Opener {
 
     private Hud(Context c) {
         trips = new TripStore(new java.io.File(c.getFilesDir(), "trips"));
+        garage = new Garage(new java.io.File(c.getFilesDir(), "garage"));
         bluetooth = new BtLine(c, client);
         voice = new Voice(c, this);
         // the car's hotspot has no internet, so Android would send our requests out over mobile data: ask for the Wi-Fi itself

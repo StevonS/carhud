@@ -9,5 +9,5 @@ with sync_playwright() as p:
     g.add_style_tag(content="@font-face{font-family:'Barlow Condensed';font-weight:700;src:url(data:font/woff2;base64,%s)}" % f); g.evaluate("document.fonts.load('700 40px \"Barlow Condensed\"')")
     save = lambda path, n, bg, s: open(here + '/res/' + path, 'wb').write(base64.b64decode(g.evaluate('([n,b,s])=>draw(n,b,s)', [n, bg, s]).split(',')[1]))
     for n in 'map codriver engine timer grip night'.split(): save('drawable-nodpi/' + n + '.png', n, True, 256)
-    for n in 'voice hear tab_pages tab_more'.split(): save('drawable-nodpi/' + n + '.png', n, False, 128)
+    for n in 'voice hear tab_pages tab_more tab_car'.split(): save('drawable-nodpi/' + n + '.png', n, False, 128)
     save('mipmap-xxhdpi/icon.png', 'codriver', True, 192)

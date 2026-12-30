@@ -21,7 +21,7 @@ import org.json.JSONObject;
  */
 public class CarService extends MediaBrowserService {
     private static final int GRID = 2, LIST = 1;
-    private static final String ROOT = "root", TAB_PAGES = "tab_pages", TAB_MORE = "tab_more", TAB_LIVE = "tab_live", ONE = "live:", VOICE = "voice", TIMER = "timer_reset", HEAR = "hear";
+    private static final String ROOT = "root", TAB_PAGES = "tab_pages", TAB_MORE = "tab_more", TAB_LIVE = "tab_live", TAB_CAR = "tab_car", CAR = "car:", ONE = "live:", VOICE = "voice", TIMER = "timer_reset", HEAR = "hear";
     private MediaSession session;
     private Hud hud;
 
@@ -60,12 +60,15 @@ public class CarService extends MediaBrowserService {
         if (ROOT.equals(parent)) {
             l.add(item(TAB_PAGES, "Pages", null, R.drawable.tab_pages, MediaItem.FLAG_BROWSABLE));
             l.add(item(TAB_LIVE, "Live", null, R.drawable.tab_live, MediaItem.FLAG_BROWSABLE));
+            l.add(item(TAB_CAR, "Garage", null, R.drawable.tab_car, MediaItem.FLAG_BROWSABLE));
             l.add(item(TAB_MORE, "Controls", null, R.drawable.tab_more, MediaItem.FLAG_BROWSABLE));
         } else if (TAB_PAGES.equals(parent)) {
             for (int i = 0; i < HudClient.PAGES.length; i++)
                 l.add(item(HudClient.PAGES[i], HudClient.NAMES[i], HudClient.PAGES[i].equals(c.page) ? "On the HUD" : null, icon(HudClient.PAGES[i]), MediaItem.FLAG_PLAYABLE));
         } else if (TAB_LIVE.equals(parent)) {
             live(l); ui.removeCallbacks(again); ui.postDelayed(again, hud.live == null ? 1000 : 2000);
+        } else if (TAB_CAR.equals(parent) || parent.startsWith(CAR)) {
+            car(l, TAB_CAR.equals(parent) ? null : parent.substring(CAR.length()));
         } else if (parent.startsWith(ONE)) {
             about(l, parent.substring(ONE.length()));
         } else if (TAB_MORE.equals(parent)) {
@@ -86,6 +89,16 @@ public class CarService extends MediaBrowserService {
         for (int i = 0; items != null && i < items.length(); i++) { JSONObject r = items.optJSONObject(i); l.add(row(r.optString("id"), r.optString("name") + "  " + r.optString("value") + " " + r.optString("unit"), r.optString("word"), r.optString("level"))); }
     }
     private MediaItem row(String id, String title, String sub, String level) { return item(ONE + id, title, sub, level.equals("act") || level.equals("watch") ? R.drawable.live_warn : level.equals("cold") ? R.drawable.live_cold : level.equals("ok") ? R.drawable.live_ok : R.drawable.tab_live, MediaItem.FLAG_BROWSABLE); }
+    /** what's due on the car, from the phone; one row opens what to know about it. Logging it is for the phone, parked */
+    private void car(List<MediaItem> l, String one) {
+        JSONObject s = hud.garage.summary(hud.trips.drives(), new java.util.Date()); JSONArray a = s.optJSONArray("items");
+        if (a == null) { l.add(garage("none", "Set up the garage", "In the RallyHUD app on the phone, when you're parked", "off")); return; }
+        int due = s.optInt("over") + s.optInt("soon");
+        if (one == null || one.equals("none")) l.add(garage("none", due == 0 ? "Nothing is due" : due == 1 ? "One thing needs doing" : due + " things need doing", s.optInt("km") >= 0 ? Garage.num(s.optInt("km")) + " km" : "", due == 0 ? "ok" : "soon"));
+        for (int i = 0, n = 0; i < a.length() && n < 8; i++) { JSONObject x = a.optJSONObject(i); if (one == null || one.equals(x.optString("id"))) { n++; l.add(garage(x.optString("id"), x.optString("name"), one == null ? x.optString("text") : x.optString("text") + ". " + x.optString("how"), x.optString("level"))); } }
+        if (l.isEmpty()) car(l, null);
+    }
+    private MediaItem garage(String id, String title, String sub, String level) { return item(CAR + id, title, sub, level.equals("over") || level.equals("soon") ? R.drawable.live_warn : level.equals("ok") ? R.drawable.live_ok : R.drawable.tab_car, MediaItem.FLAG_BROWSABLE); }
     private void about(List<MediaItem> l, String id) {
         JSONObject j = hud.live; if (j == null) { live(l); return; }
         JSONArray a = j.optJSONArray(id.equals("tip") ? "tips" : "items");

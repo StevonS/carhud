@@ -70,6 +70,7 @@ public class MainActivity extends Activity {
         else if ("voice".equals(what)) hud().voice.set(!hud().voice.on());
         else if ("routes".equals(what)) startActivity(new Intent(this, PageActivity.class));
         else if ("live".equals(what)) startActivity(new Intent(this, LiveActivity.class));
+        else if ("garage".equals(what)) startActivity(new Intent(this, GarageActivity.class));
         else if ("trips".equals(what)) startActivity(new Intent(this, TripsActivity.class));
         else if ("bt".equals(what)) { if (hud().bluetooth.allowed()) open(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); else requestPermissions(new String[] { "android.permission.BLUETOOTH_CONNECT" }, 2); }
         else if ("battery".equals(what)) { if (!open(new Intent("android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", Uri.parse("package:" + getPackageName())))) open(new Intent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS")); }
@@ -111,7 +112,7 @@ public class MainActivity extends Activity {
         try {
             JSONObject trip = null; try { trip = new JSONObject(getSharedPreferences("rallyhud", 0).getString("tripDone", "")); } catch (JSONException e) { /* none yet */ }
             JSONObject s = new JSONObject().put("up", up).put("quiet", bt && (missed || silent())).put("over", bt ? "Bluetooth" : "Wi-Fi").put("page", h.client.page).put("app", mine()).put("hud", hv)
-                .put("newer", HudClient.newer(av, mine()) ? av : "").put("older", av.length() > 0 && HudClient.newer(mine(), av)).put("voice", h.voice.on()).put("battery", unlimited()).put("trip", trip == null ? JSONObject.NULL : trip)
+                .put("newer", HudClient.newer(av, mine()) ? av : "").put("older", av.length() > 0 && HudClient.newer(mine(), av)).put("voice", h.voice.on()).put("battery", unlimited()).put("trip", trip == null ? JSONObject.NULL : trip).put("garage", h.garage.summary(h.trips.drives(), new java.util.Date()))
                 .put("bt", new JSONObject().put("allowed", h.bluetooth.allowed()).put("up", bt).put("paired", getSharedPreferences("rallyhud", 0).getString("hud", "").length() > 0).put("state", h.bluetooth.state).put("history", h.bluetooth.history()))
                 .put("location", new JSONObject().put("wanted", LocationService.wanted(this)).put("allowed", mayLocate()).put("status", LocationService.status))
                 .put("maps", new JSONObject().put("allowed", mapsAllowed()).put("report", mapsReport()));
@@ -138,6 +139,7 @@ public class MainActivity extends Activity {
         LinkService.wake(this, 30); hud().bluetooth.hurry();
         // after an update Android sometimes forgets to start the listener again: ask
         if (mapsAllowed() && !MapsListener.listening) try { android.service.notification.NotificationListenerService.class.getMethod("requestRebind", ComponentName.class).invoke(null, new ComponentName(this, MapsListener.class)); } catch (Exception e) { /* the setup screen says what to do */ }
+        if (hud().garage.text() != null) GarageJob.plan(this);
         missed = false; tick.run(); look();
     }
     @Override protected void onPause() { ui.removeCallbacks(tick); super.onPause(); }

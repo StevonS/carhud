@@ -94,6 +94,13 @@ final class TripStore {
         return "{}";
     }
 
+    /** [[start in ms, metres], ...] of the trips whose date is known, for the Garage's odometer */
+    synchronized JSONArray drives() {
+        JSONArray a = new JSONArray();
+        for (Iterator<?> i = trips.keys(); i.hasNext(); ) { JSONObject t = trips.optJSONObject((String) i.next()).optJSONObject("item"); if (t != null && t.optBoolean("clock")) a.put(new JSONArray().put(t.optLong("start")).put(t.optInt("dist"))); }
+        return a;
+    }
+
     /* ---------- copying ---------- */
     /** what's new on the Pi, and at most `most` trips copied; true if the list changed */
     boolean sync(Pi pi, int most) throws IOException {

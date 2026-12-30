@@ -412,6 +412,18 @@ If a route is also running in RallyHUD, the HUD shows whichever was started last
 
 ---
 
+### The Garage
+
+In the app, tap **Set up your garage** and type the odometer. After that:
+
+- **Due** lists what the car needs, the most urgent first. *No record yet* means it should have been done by now but nobody wrote it down: look in the service history, then tap **Done** and give the real date.
+- **Checks** has lists for a car you just bought, every month, before and after winter, and hard drives.
+- **To get** is what's worth buying. Tick the winter tires there, and the app reminds you in November and April.
+- **History** is everything that was done. The app keeps a copy in Downloads; **Send a copy** puts one somewhere safer.
+- **Car** has the warranty, the plan (normal or hard use) and the numbers: oil, pressures, torque.
+
+The odometer goes on with every recorded trip. Correct it now and then if you also drive without the HUD.
+
 ## 10. Troubleshooting
 
 | Problem | Likely cause | Fix |

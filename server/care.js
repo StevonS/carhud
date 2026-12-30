@@ -42,11 +42,11 @@ function care(list) {
         { area: 'Electrics', title: 'A long drive now and then', text: 'Short winter trips never fully charge the battery.' },
     ], upkeep: [
         ['Oil and filter', 'every 10,000 km or 6 months; about 5,000 km or 3 months with many short winter trips'],
-        ['Tire rotation', 'every 10,000 km'],
+        ['Tire rotation', 'every 10,000 km or 6 months'],
         ['Brake fluid', 'every 48,000 km or 30 months'],
-        ['Differential oil', 'checked every 48,000 km or 30 months'],
-        ['CVT fluid', 'first check at about 58,000 km or 3 years; replaced every 40,000 km if you tow'],
-        ['Spark plugs', 'about every 96,000 km'],
+        ['Differential oil', 'replaced every 110,000 km or 66 months; every 48,000 km with hard use'],
+        ['CVT fluid', 'replaced every 110,000 km or 66 months; every 40,000 km with hard use'],
+        ['Spark plugs', 'every 96,000 km or 5 years'],
     ] };
 }
 module.exports = { care };

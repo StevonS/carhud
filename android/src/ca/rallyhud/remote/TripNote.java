@@ -68,6 +68,7 @@ final class TripNote {
     }
     private void show(JSONObject j) {
         String id = j.optString("id"); if (j.isNull("mark") || id.equals(prefs.getString("tripShown", ""))) return;
+        try { GarageJob.check(c, true); } catch (RuntimeException e) { /* the job does it later */ }
         prefs.edit().putString("tripShown", id).putString("tripDone", j.toString()).apply();
         NotificationManager m = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE); Notification.Builder b;
         try {
