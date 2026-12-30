@@ -52,6 +52,12 @@
 </section>
 
 <section class="card noapp">
+  <h2>HUD</h2>
+  <div class="row2" id="huds"></div>
+  <div class="note hidden" id="hudNote"></div>
+</section>
+
+<section class="card noapp rallyOnly">
   <h2>HUD page</h2>
   <div class="pages" id="pages"></div>
   <div class="row2" style="margin-top:8px"><button id="prev">Previous</button><button id="next">Next</button></div>
@@ -82,7 +88,7 @@
   <div class="note" id="savedNote">A saved route is followed exactly: leaving it doesn't plan a new one.</div>
 </section>
 
-<section class="card">
+<section class="card rallyOnly">
   <h2>Co-driver</h2>
   <div class="row2"><button id="voiceOn">Voice on</button><button id="hear">Hear it</button></div>
   <button id="speak" class="wide share" style="margin-top:8px">Play calls on this phone</button>
@@ -144,7 +150,7 @@
     open: () => { if (speaks) tellSpeaks(); roadsAt = null; loadSaved(); clearTimeout(lost); lost = null; $('#link').className = 'pill ok'; $('#link').textContent = 'Connected'; },
     close: () => { $('#link').className = 'pill'; $('#link').textContent = 'Reconnecting'; clearTimeout(lost); lost = setTimeout(() => { $('#link').className = 'pill bad'; $('#link').textContent = 'No connection to the Pi'; }, 15000); },
     message: (m) => {
-      if (m.t === 'state') $('#hudSrc').textContent = 'HUD: ' + m.source;
+      if (m.t === 'state') { $('#hudSrc').textContent = 'HUD: ' + m.source; renderHuds(m); }
       if (m.t === 'settings') renderSettings(m);
       if (m.t === 'call') playCall(m);
       if (m.t === 'nav') { nav = m; renderNav(); }
@@ -189,6 +195,13 @@
   $('#share').onclick = () => (watchId === null ? startShare() : stopShare());
   document.addEventListener('visibilitychange', async () => { if (!document.hidden && watchId !== null && !wake) { try { wake = await navigator.wakeLock.request('screen'); } catch (e) { /* */ } } });
   try { if (localStorage.getItem('carhud.share') === '1' && window.isSecureContext) startShare(); } catch (e) { /* private */ }
+
+  /* ---------- which HUD ---------- */
+  const hudNote = (t) => { $('#hudNote').textContent = t; $('#hudNote').classList.toggle('hidden', !t); };
+  function renderHuds(m) {
+    $('#huds').replaceChildren(...(m.huds || []).map((x) => h('button', { class: m.hud === x.id ? 'primary' : '', onclick: () => api('/api/hud', { hud: x.id }) }, x.name)));
+    document.querySelectorAll('.rallyOnly').forEach((e) => e.classList.toggle('hidden', m.hud === 'eva')); hudNote(m.hud !== m.shown ? 'Starting. The first time takes a minute.' : m.hudError || '');
+  }
 
   /* ---------- HUD page and co-driver ---------- */
   if (/Android/.test(navigator.userAgent)) $('#apk').classList.remove('hidden');

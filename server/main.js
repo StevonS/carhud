@@ -1,6 +1,6 @@
 'use strict';
 /**
- * RallyHUD server: runs the rally HUD, sends it to the displays, reads the car over OBD-II,
+ * RallyHUD server: runs the HUD you chose (the rally one or the Evangelion one), sends it to the displays, reads the car over OBD-II,
  * and serves the control panel (/), the HUD display (/hud) and the second-screen desk (/desk/).
  *
  *   node server/main.js            (as the carhud service does)
@@ -17,6 +17,7 @@ const config = require('./config');
 const ws = require('./ws');
 const { Rally, PAGES } = require('./rally');
 const { Voice } = require('./voice');
+const { EvaHud } = require('./evahud');
 const { Atlas } = require('./atlas');
 const { query: roadQuery, fromOverpass } = require('./roads');
 const { haversine } = require('./phone/nav');
@@ -79,12 +80,18 @@ const state = {
     source: 'demo',
     auto: cfg.HUD_SOURCE === 'auto' || !['demo', 'manual', 'obd', 'gps'].includes(cfg.HUD_SOURCE),
     manual: Object.assign({}, MANUAL_DEFAULTS, saved.manual || {}),
+    hud: saved.hud === 'eva' ? 'eva' : 'rally',        // the one you chose
+    drive: typeof saved.drive === 'number' ? saved.drive : null,
 };
+/* from start to picture: how long Linux had been up when the server started, and when a screen of its own first drew the HUD.
+   Only counts in the first 10 minutes: a restart of the server later says nothing about booting */
+const boot = { server: Math.round(os.uptime() * 10) / 10, hud: null };
+let shown = 'rally';                                    // the one on the screens: a new one takes over once it runs
 if (!state.auto) state.source = cfg.HUD_SOURCE;
 let saveTimer = null;
 function save() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => fs.writeFile(STATE_FILE, JSON.stringify({ manual: state.manual }, null, 1), () => {}), 500);
+    saveTimer = setTimeout(() => fs.writeFile(STATE_FILE, JSON.stringify({ manual: state.manual, hud: state.hud, drive: state.drive }, null, 1), () => {}), 500);
 }
 
 /* ---------- OBD-II ---------- */
@@ -122,9 +129,7 @@ phone.on('log', log);
 phone.on('change', (ps) => {
     broadcast({ t: 'phone', phone: ps }, (c) => c.wantsData);
     broadcast({ t: 'phone', phone: Object.assign({}, ps, { notifications: undefined, nav: undefined }) }, (c) => c.role === 'phone');
-    const nav = navMsg();
-    const key = JSON.stringify(nav);
-    if (key !== lastNavSent) { lastNavSent = key; broadcast(nav); }
+    sendNav();
 });
 phone.on('pair', (p) => broadcast({ t: 'pair', pair: p }));
 phone.on('pair-done', (p) => broadcast({ t: 'pair-done', done: p }));
@@ -138,6 +143,8 @@ phone.on('gps', () => {
 /* ---------- the rally HUD, its co-driver and Atlas ---------- */
 const displays = new Set();            // screens showing the HUD
 const rally = new Rally({ dataDir: DATA_DIR, phone });
+const evahud = new EvaHud(cfg, DATA_DIR); evahud.setDrive(state.drive);
+const HUDS = [['rally', 'Rally'], ['eva', 'Evangelion']];
 const voice = new Voice();
 const atlas = new Atlas(cfg, obd);
 const savedRoutes = new Saved(path.join(DATA_DIR, 'routes'));
@@ -181,8 +188,32 @@ const update = new Update(ROOT, log);
 const movingAt = () => Math.max(obd.state === 'live' && obdHud.speed || 0, phone.gpsFresh() && phone.gps.speed || 0);
 rally.on('log', log);
 rally.on('state', () => broadcastState());
-rally.on('settings', (s) => broadcast(Object.assign({ t: 'settings' }, s)));
-rally.on('frame', (m) => toDisplays(m));
+/* the panels get the settings of the HUD that's on; the phone page always the co-driver's */
+rally.on('settings', (s) => broadcast(Object.assign({ t: 'settings' }, s), (c) => shown === 'rally' || !c.wantsData));
+const settingsMsg = (c) => Object.assign({ t: 'settings' }, shown === 'eva' && c.wantsData && evahud.settings || rally.settings);
+rally.on('frame', (m) => { if (shown === 'rally') toDisplays(m); });
+evahud.on('log', log);
+evahud.on('state', () => broadcastState());
+evahud.on('settings', () => { if (shown === 'eva') dataClients.forEach((c) => c.wantsData && c.send(settingsMsg(c))); });
+evahud.on('status', (s) => broadcast({ t: 'status', s }, (c) => c.wantsData));
+/** changes the HUD. The old one stays on the screens until the new one runs, and comes back if it can't */
+let picking = 0, pickError = '';
+async function pickHud(hud) {
+    if (!HUDS.some((h) => h[0] === hud)) throw new Error('hud: rally | eva');
+    if (hud === 'eva' && !evahud.ready()) throw new Error('The Evangelion HUD isn\'t on the Pi yet. Connect the Pi to Wi-Fi and run carhud update once.');
+    const n = ++picking; pickError = ''; state.hud = hud; save(); if (hud !== shown) broadcastState();
+    if (hud === 'eva') {
+        const ok = await evahud.start(displays, evaSignals());
+        if (n !== picking) return;
+        if (!ok) { state.hud = 'rally'; save(); evahud.stop(); broadcastState(); throw new Error('The Evangelion HUD didn\'t start. The rally one stays on; carhud log says why.'); }
+    }
+    if (shown !== hud) {
+        shown = hud; rally.quiet = hud !== 'rally'; log('info', 'HUD: ' + HUDS.find((h) => h[0] === hud)[1]);
+        toDisplays({ t: 'hud', hud }, true); if (hud === 'rally') evahud.stop(); else { voice.stop(); sendNav(); }
+        dataClients.forEach((c) => c.send(settingsMsg(c)));
+    }
+    broadcastState();
+}
 rally.on('road', (m) => toDisplays(m, true));
 /** the co-driver speaks: on the phone that offered to (its sound goes to the car through Android Auto), else on the Pi */
 let appGpsAt = 0, roadsAt = rally.roadsFrom, roadsAsked = 0;       // the Android app's location, and where the roads we have were downloaded
@@ -205,19 +236,26 @@ function speak(say) {
     phones.forEach((c) => c.send({ t: 'call', say, voice: rally.set.voiceId, volume: rally.set.voiceVolume }));
     if (!phones.length) voice.say(rally.set.voiceId, say, rally.set.voiceVolume);
 }
-rally.on('call', (say) => { if (trips && state.source !== 'demo') trips.called(); speak(say); });
+rally.on('call', (say) => { if (shown !== 'rally') return; if (trips && state.source !== 'demo') trips.called(); speak(say); });
 voice.on('log', log);
 atlas.on('log', log);
 atlas.on('change', () => broadcast(Object.assign({ t: 'atlas' }, atlas.state())));
 setInterval(() => { if (state.source !== 'gps' || phone.gpsFresh()) return; reconsider('phone GPS stopped'); if (state.source === 'gps') applySource(); /* or the last speed would stay up */ }, 1000);
 /** the small navigation message every screen gets (the HUD draws the next turn from it) */
 function navMsg() {
+    if (rally.google()) {
+        const g = rally.gmaps.turn(), s = g.step || { type: 'continue', modifier: 'straight' };
+        return { t: 'nav', active: true, show: cfg.on('HUD_NAV'), google: true, dest: '', left: rally.gmaps.left() === null ? undefined : rally.gmaps.left(), eta: null, arrived: s.type === 'arrive' && (g.dist || 0) < 30, offRoute: false,
+            next: g.dist === null && !g.step ? null : { index: -1, type: s.type, modifier: s.modifier, exit: s.exit, name: g.name, distance: Math.round(g.dist || 0) } };
+    }
     const n = phone.nav.route ? phone.nav.state() : null;
     if (!n || !n.progress) return { t: 'nav', active: !!n, show: cfg.on('HUD_NAV') };
     const p = n.progress;
     return { t: 'nav', active: true, show: cfg.on('HUD_NAV'), dest: n.dest && n.dest.name, left: p.left, eta: p.eta, arrived: p.arrived, offRoute: p.offRoute, fixed: !!n.fixed,
         next: p.next && { index: p.next.index, type: p.next.type, modifier: p.next.modifier, name: p.next.name, distance: p.next.distance, text: p.next.text, exit: p.next.exit } };
 }
+function sendNav() { const nav = navMsg(), key = JSON.stringify(nav); if (key !== lastNavSent) { lastNavSent = key; broadcast(nav); } }
+setInterval(() => { if (shown === 'eva' && (rally.gmaps.now || /"google":true/.test(lastNavSent))) sendNav(); }, 500);     // the rally HUD has its own way
 function routeMsg() { const n = phone.nav.state(); return { t: 'route', route: n && { dest: n.dest, coords: n.coords, steps: n.steps, distance: n.distance, duration: n.duration } }; }
 
 /* ---------- screens: what each display shows ---------- */
@@ -267,7 +305,14 @@ function audioInfo(cb) {
 }
 
 /* ---------- sources ---------- */
+/** what the Evangelion HUD gets: standing still with the engine off until the car answers */
+function evaSignals() {
+    if (state.source === 'demo') return { mode: 'demo' };
+    return { mode: 'manual', values: state.source === 'manual' ? state.manual : state.source === 'gps' ? Object.assign(phone.hudValues(), phone.gpsFresh() ? {} : { speed: 0 }) : Object.assign({ rpm: 0, speed: 0, gear: 0 }, obd.state === 'live' ? obdHud : {}) };
+}
+const hudValues = () => (shown === 'eva' ? evahud.values : rally.values) || {};
 function applySource() {
+    if (state.hud === 'eva') { const s = evaSignals(); evahud.signals(s.mode, s.values); }
     if (state.source === 'demo') rally.setSignals('demo');
     else if (state.source === 'manual') rally.setSignals('manual', state.manual);
     else if (state.source === 'gps') rally.setSignals('manual', phone.hudValues());
@@ -287,9 +332,11 @@ function setSource(src, fromAuto) {
     if (!fromAuto) log('info', 'source: ' + src);
     return true;
 }
+/** which HUD is chosen, which one is on the screens (another one while the chosen one is starting), and what went wrong */
+const hudMsg = () => ({ hud: state.hud, shown, huds: HUDS.map(([id, name]) => ({ id, name, ready: id !== 'eva' || evahud.ready() })), error: pickError });
 function stateMsg() {
     return {
-        t: 'state', build: BUILD, version: VERSION, source: state.source, auto: state.auto, app: rally.state,
+        t: 'state', boot, build: BUILD, version: VERSION, source: state.source, auto: state.auto, hud: state.hud, shown, huds: hudMsg().huds, hudError: pickError, drive: state.drive, app: state.hud === 'eva' ? evahud.state : rally.state,
         manual: state.manual, obd: { state: obd.state, detail: obd.detail }, gps: phone.gpsFresh(), gearRatios: derive.ratios, gearRatiosSet: derive.ratiosConfigured,
     };
 }
@@ -298,12 +345,13 @@ function broadcastState() { broadcast(stateMsg()); }
 /* values for the panels, 4 times a second */
 setInterval(() => {
     if (!dataClients.size) return;
-    broadcast({ t: 'values', source: state.source, hud: rally.values, obd: obd.values, derived: obdHud, ratio: derive.ratio }, (c) => c.wantsData);
+    broadcast({ t: 'values', source: state.source, hud: hudValues(), obd: obd.values, derived: obdHud, ratio: derive.ratio }, (c) => c.wantsData);
 }, 250);
 setInterval(() => {
     if (!dataClients.size) return;
     broadcast({ t: 'obd', snap: obd.snapshot() }, (c) => c.wantsData);
-    broadcast({ t: 'stats', streams: Array.from(displays).map((c) => ({ target: 'hud', role: c.role, addr: c.addr, frames: c.frames, bytes: c.bytes, skipped: c.skipped, buffered: c.buffered })), clients: dataClients.size, mem: Math.round(process.memoryUsage().rss / 1048576) }, (c) => c.wantsLog);
+    const eva = shown === 'eva' ? evahud.stats() : null;
+    broadcast({ t: 'stats', streams: eva || Array.from(displays).map((c) => ({ target: 'hud', role: c.role, addr: c.addr, frames: c.frames, bytes: c.bytes, skipped: c.skipped, buffered: c.buffered })), clients: dataClients.size, mem: Math.round(process.memoryUsage().rss / 1048576) }, (c) => c.wantsLog);
 }, 1000);
 
 /* ---------- HTTP ---------- */
@@ -447,7 +495,7 @@ const routes = {
         } catch (e) { return json(res, 400, { error: e.message }); }
         json(res, 400, { error: 'action: learn | stop | save | reset' });
     },
-    'GET /api/settings': (req, res) => json(res, 200, rally.settings),
+    'GET /api/settings': (req, res) => json(res, 200, settingsMsg({ wantsData: true })),
     'GET /api/logs': (req, res) => json(res, 200, logs),
     'GET /api/desk/apps': (req, res) => json(res, 200, { apps: deskApps(), home: cfg.DESK_HOME }),
     'GET /api/media': (req, res) => json(res, 200, mediaList()),
@@ -455,7 +503,7 @@ const routes = {
     'GET /api/system/update-log': (req, res) => fs.readFile(UPDATE_LOG, 'utf8', (e, s) => json(res, 200, { log: e ? '' : s })),
     'POST /api/source': async (req, res) => { const b = await body(req); json(res, setSource(b.source) ? 200 : 400, stateMsg()); },
     'POST /api/hold': (req, res) => {
-        const v = rally.values || {};
+        const v = hudValues();
         Object.keys(MANUAL_DEFAULTS).forEach((k) => { if (typeof v[k] === 'number') state.manual[k] = Math.round(v[k] * 100) / 100; });
         save(); setSource('manual'); log('info', 'hold: froze the current values in manual');
         json(res, 200, stateMsg());
@@ -470,14 +518,19 @@ const routes = {
     },
     'POST /api/setting': async (req, res) => {
         const b = await body(req);
-        try { rally.setSetting(b.key, b.value); } catch (e) { return json(res, 400, { error: e.message }); }
+        try { if (shown === 'eva' && b.key in ((evahud.settings || {}).values || {})) evahud.set(b.key, b.value); else rally.setSetting(b.key, b.value); } catch (e) { return json(res, 400, { error: e.message }); }
         if (b.key === 'voiceId' || b.key === 'voiceVolume') speak(['three left', 'into two right', '200']);
         log('info', 'setting ' + b.key + ' = ' + JSON.stringify(b.value));
         json(res, 200, { ok: true });
     },
-    'POST /api/app/restart': async (req, res) => { const b = await body(req); json(res, 200, { ok: true }); rally.restart('restart requested'); },
+    'POST /api/app/restart': async (req, res) => { const b = await body(req); json(res, 200, { ok: true }); if (shown === 'eva') evahud.restart(!!b.rebuild); else rally.restart('restart requested'); },
+    /* which HUD: the rally one or the Evangelion one. Always 200, so that the app can show the reason */
+    'GET /api/hud': (req, res) => json(res, 200, hudMsg()),
+    'POST /api/hud': async (req, res) => { const b = await body(req); const p = pickHud(b.hud).catch((e) => { pickError = e.message; log('warn', 'HUD: ' + e.message); broadcastState(); }); await Promise.race([p, new Promise((ok) => setTimeout(ok, 4000))]); json(res, 200, hudMsg()); },
+    /* the drive mode buttons: the Evangelion HUD has a design for each */
+    'POST /api/drive': async (req, res) => { const b = await body(req), v = b.value === null || b.value === undefined || b.value === '' ? null : Number(b.value); state.drive = isFinite(v) ? v : null; evahud.setDrive(state.drive); save(); broadcastState(); json(res, 200, stateMsg()); },
     /* the rally HUD: pages, trip timer, a sample of the voice, demo switches */
-    'GET /api/rally': (req, res) => json(res, 200, Object.assign(rally.frame(rally._where(Date.now(), rally.values.speed || 0)), { hudVersion: VERSION, appVersion: APP_VERSION, pages: PAGES, voices: rally.voices, settings: rally.set, road: rally.sent && rally.roadMsg.road })),
+    'GET /api/rally': (req, res) => json(res, 200, state.hud === 'eva' ? { page: '', voice: false, pages: [], pick: hudMsg(), hudVersion: VERSION, appVersion: APP_VERSION } : Object.assign(rally.frame(rally._where(Date.now(), rally.values.speed || 0)), { pick: hudMsg(), hudVersion: VERSION, appVersion: APP_VERSION, pages: PAGES, voices: rally.voices, settings: rally.set, road: rally.sent && rally.roadMsg.road })),
     'POST /api/rally/page': async (req, res) => { const b = await body(req); try { if (b.page) rally.setSetting('page', b.page); else rally.turnPage(b.by === -1 ? -1 : 1); json(res, 200, { page: rally.set.page }); } catch (e) { json(res, 400, { error: e.message }); } },
     'POST /api/rally/timer/reset': (req, res) => { rally.resetTimer(); json(res, 200, {}); },
     'POST /api/rally/say': (req, res) => { speak(['three left', 'into two right', '200']); json(res, 200, {}); },
@@ -501,7 +554,8 @@ const routes = {
     /* the phone's Drive screen: one small answer, once a second */
     'GET /api/drive': (req, res) => {
         const f = rally.frame(rally._where(Date.now(), rally.values.speed || 0)), l = liveNow(), tip = l.tips.find((t) => t.level === 'act' || t.level === 'watch' || t.level === 'cold');
-        packed(req, res, { page: f.page, pages: PAGES, demo: state.source === 'demo', speed: f.speed, rpm: f.rpm, redline: f.redline, boost: f.boost, coolant: f.coolant, oil: f.oil, car: l.car, turn: f.turn || null, left: f.left === undefined ? null : f.left, eta: f.eta || null, etaText: f.etaText || '', offRoute: !!f.offRoute, notes: rally.ahead(3), tip: tip || null, trip: l.trip });
+        const eva = state.hud === 'eva';      // it changes its screens by itself
+        packed(req, res, { page: eva ? '' : f.page, pages: eva ? [] : PAGES, demo: state.source === 'demo', speed: f.speed, rpm: f.rpm, redline: f.redline, boost: f.boost, coolant: f.coolant, oil: f.oil, car: l.car, turn: f.turn || null, left: f.left === undefined ? null : f.left, eta: f.eta || null, etaText: f.etaText || '', offRoute: !!f.offRoute, notes: rally.ahead(3), tip: tip || null, trip: l.trip });
     },
     /* updates from the app: over Bluetooth only (bt_link.py asks from this machine itself) */
     'GET /api/phone/update': (req, res) => json(res, 200, Object.assign(update.state(), { version: VERSION, moving: movingAt() > 3 })),
@@ -750,7 +804,8 @@ const onWs = (c, req) => {
     c.send(stateMsg());
     c.on('message', (m) => {
         if (!m) return;
-        if (m.t === 'ping') c.send({ t: 'pong', id: m.id, server: Date.now() });
+        if (m.t === 'drawn') { if (boot.hud === null && boot.server < 600 && isLocal(req)) { boot.hud = Math.round(os.uptime() * 10) / 10; report.booted(boot); log('info', 'HUD on the screen ' + boot.hud + ' s after Linux started (server after ' + boot.server + ' s)'); broadcastState(); } }
+        else if (m.t === 'ping') c.send({ t: 'pong', id: m.id, server: Date.now() });
         else if (m.t === 'gps') { if (Date.now() - appGpsAt > 5000) phone.fix(m); }
         else if (m.t === 'speaks') { c.speaks = !!m.on; voice.stop(); log('info', 'voice: ' + (m.on ? 'played by the phone' : 'back on the Pi')); }
     });
@@ -761,13 +816,14 @@ const onWs = (c, req) => {
         c.send({ t: 'obd', snap: obd.snapshot() });
         c.send({ t: 'phone', phone: phone.state() });
     } else if (c.role === 'phone') c.send({ t: 'phone', phone: Object.assign(phone.state(), { notifications: undefined, nav: undefined }) });
-    c.send(Object.assign({ t: 'settings' }, rally.settings));
+    c.send(settingsMsg(c));
+    if (shown === 'eva' && evahud.status) c.send({ t: 'status', s: evahud.status });
     c.send(navMsg());
     c.send(screens.state());
     if (c.wantsLog) logs.forEach((e) => c.send(e));
     if (q.get('target')) {
         c.frames = c.bytes = c.skipped = c.lastFrame = 0; c.minGap = Number(q.get('fps')) > 0 ? 900 / Number(q.get('fps')) : 0;
-        displays.add(c); if (rally.sent) c.send(rally.roadMsg); if (rally.aroundMsg) c.send(rally.aroundMsg); if (rally.gmaps.icon) c.send(Object.assign({ t: 'navicon' }, rally.gmaps.icon));
+        c.fps = Number(q.get('fps')) || 0; c.send({ t: 'hud', hud: shown }); displays.add(c); evahud.add(c); if (rally.sent) c.send(rally.roadMsg); if (rally.aroundMsg) c.send(rally.aroundMsg); if (rally.gmaps.icon) c.send(Object.assign({ t: 'navicon' }, rally.gmaps.icon));
     }
 };
 ws.attach(server, (u) => u.split('?')[0] === '/ws', onWs);
@@ -779,6 +835,7 @@ if (tlsServer) ws.attach(tlsServer, (u) => u.split('?')[0] === '/ws', onWs);
         log('info', 'RallyHUD ' + VERSION + ' on port ' + cfg.port + (cfg.on('ALLOW_LAN') ? ' (LAN on)' : ' (this Pi only)') + ', config ' + cfg.file);
         applySource();
         rally.start();
+        if (state.hud === 'eva') pickHud('eva').catch((e) => { pickError = e.message; log('warn', e.message); state.hud = 'rally'; broadcastState(); });      // not saved: with its files back, your choice counts again
         if (cfg.on('OBD_ENABLE')) obd.start(); else log('info', 'OBD off (OBD_ENABLE=0)');
         phone.start();
         // the plain address too (http://10.42.0.1, http://carhud.local): port 80 needs the service's
@@ -802,7 +859,7 @@ async function shutdown() {
     if (trips) trips.stop();
     obd.stop();
     phone.stop();
-    await rally.stop();
+    await rally.stop(); await evahud.close();
     voice.stop();
     process.exit(0);
 }

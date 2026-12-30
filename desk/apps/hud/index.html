@@ -20,6 +20,8 @@
   <h3>Source</h3>
   <div class="seg" id="src"></div>
   <button id="hold">Hold what's on the HUD</button>
+  <h3>HUD</h3>
+  <div class="seg" id="huds"></div>
   <h3>Page</h3>
   <div class="seg" id="pages"></div>
   <h3>Trip</h3>
@@ -33,11 +35,13 @@
 <script src="/js/pacenotes.js"></script>
 <script src="/js/rally.js"></script>
 <script src="/js/hudview.js"></script>
+<script src="/js/evaview.js"></script>
+<script src="/js/hudpick.js"></script>
 <script>
 (function () {
   const { api, connect, $, h } = CarHud;
   const view = new HudView($('#c'), { target: 'hud' });
-  connect({ target: 'hud', data: false, fps: 20 }, { message: (m) => view.message(m) });
+  connect({ target: 'hud', data: false, fps: 20 }, { message: (m) => view.message(m), binary: (b) => view.binary(b) });
   ['auto', 'demo', 'manual', 'obd'].forEach((s) => $('#src').append(h('button', { 'data-s': s, onclick: () => api('/api/source', { source: s }) }, CarHud.SOURCE_NAMES[s])));
   $('#timer').onclick = () => api('/api/rally/timer/reset', {});
   $('#say').onclick = () => api('/api/rally/say', {});
@@ -47,11 +51,12 @@
   connect({}, {
     message: (m) => {
       if (m.t === 'state') {
+        $('#huds').replaceChildren(...m.huds.filter((x) => x.ready).map((x) => h('button', { class: m.hud === x.id ? 'on' : '', onclick: () => api('/api/hud', { hud: x.id }) }, x.name)));
         document.querySelectorAll('#src button').forEach((b) => b.classList.toggle('on', m.auto ? b.dataset.s === 'auto' : b.dataset.s === m.source));
       }
       if (m.t === 'settings') {
         $('#pages').innerHTML = '';
-        m.schema.find((s) => s.key === 'page').options.forEach(([id, n]) => $('#pages').append(h('button', { class: m.values.page === id ? 'on' : '', onclick: () => api('/api/rally/page', { page: id }) }, n)));
+        ((m.schema.find((s) => s.key === 'page') || { options: [['', 'Changes by itself']] }).options).forEach(([id, n]) => $('#pages').append(h('button', { class: m.values.page === id ? 'on' : '', onclick: () => api('/api/rally/page', { page: id }) }, n)));
       }
     },
   });

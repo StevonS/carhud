@@ -22,6 +22,8 @@ const HELP = `carhud: control the car HUD
   carhud set k=v [k=v ...]      manual values, e.g. carhud set rpm=6500 speed=110 gear=3
                                 (rpm speed gear coolant oil boost torque pedal gLong gLat afr fuel knock burn)
   carhud reset                  manual values back to defaults
+  carhud hud [rally|eva]        which HUD is on, or change it
+  carhud drive <mode>           none | comfort | sport | sport+ | eco (the Evangelion HUD has a design for each)
   carhud page [name|next|prev]  map | codriver | engine | timer | grip | night
   carhud version                the HUD's version, and the Android app that goes with it
   carhud say                    hear the co-driver's voice (voices: carhud setting voiceId ross|drew|maya|tess)
@@ -100,6 +102,7 @@ async function main() {
         case 'status': {
             const [s, v] = await Promise.all([get('/api/state'), get('/api/values')]);
             console.log('RallyHUD ' + s.version + '   HUD app: ' + s.app);
+            if (s.boot && s.boot.hud !== null) console.log('last boot: HUD on the screen after ' + s.boot.hud + ' s (its server after ' + s.boot.server + ' s; add a few seconds for the Pi\'s own start before Linux)');
             console.log('source: ' + s.source + (s.auto ? ' (auto)' : ''));
             console.log('OBD: ' + s.obd.state + (s.obd.detail ? ' (' + s.obd.detail + ')' : ''));
             console.log(valuesLine(v));
@@ -120,6 +123,17 @@ async function main() {
             return;
         }
         case 'reset': { await post('/api/manual', { reset: true }); console.log('manual values reset'); return; }
+        case 'hud': {
+            const r = args[0] ? await post('/api/hud', { hud: args[0] }) : await get('/api/hud');
+            if (r.error && args[0]) throw new Error(r.error);
+            if (r.hud !== r.shown) console.log('starting ' + r.hud + '...'); if (r.error) console.log(r.error);
+            r.huds.forEach((h) => console.log((h.id === r.hud ? '* ' : '  ') + h.id.padEnd(7) + h.name + (h.ready ? '' : ' (not downloaded yet: carhud update on Wi-Fi)'))); return;
+        }
+        case 'drive': {
+            const D = { none: null, comfort: 4, sport: 1, 'sport+': 2, eco: 7 }, k = String(args[0] || '').toLowerCase();
+            if (!(k in D)) throw new Error('carhud drive none|comfort|sport|sport+|eco');
+            await post('/api/drive', { value: D[k] }); console.log('drive mode: ' + k); return;
+        }
         case 'page': {
             const p = args[0], r = await post('/api/rally/page', !p || p === 'next' ? { by: 1 } : p === 'prev' ? { by: -1 } : { page: p });
             if (r.error) throw new Error(r.error); console.log('page: ' + r.page); return;

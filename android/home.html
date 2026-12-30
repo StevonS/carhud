@@ -14,6 +14,10 @@
   h1.name { font-size: 42px; flex: 1; min-width: 0; overflow-wrap: anywhere; } .km { font: 600 25px/1 var(--head); color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .garage { display: flex; width: 100%; justify-content: flex-start; text-align: left; gap: 14px; margin: 8px 0 0; padding: 15px 16px; background: var(--panel); font-weight: 400; } .garage:active { background: var(--panel2); } .garage > div { flex: 1; min-width: 0; } .garage b { display: block; font: 700 25px/1.1 var(--head); } .garage span { display: block; font-size: 15px; line-height: 1.4; color: var(--dim); margin-top: 3px; } .garage .go { flex: none; width: 12px; color: var(--dim); } .garage.over b { color: var(--err); } .garage.soon b { color: var(--warn); }
   h2.part { padding-top: 24px; }
+  /* which HUD: each as a little windshield with what it shows */
+  .huds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 6px; } .huds button { flex-direction: column; align-items: stretch; gap: 10px; padding: 10px 10px 12px; background: var(--panel); font: 600 21px/1 var(--head); text-align: center; } .huds svg { width: 100%; height: auto; aspect-ratio: 2; border-radius: 8px; background: #000; display: block; }
+  .huds button[aria-pressed=true] { background: var(--accent); color: var(--on); font-weight: 700; } body:not(.up) .huds { opacity: .5; } .huds button:disabled { opacity: .55; }
+  .hudNote { color: var(--dim); font-size: 15px; line-height: 1.45; margin: 0 0 14px; } .hudNote:empty { margin: 0 0 16px; }
   /* the pages, as the HUD draws them */
   .pages { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
   .pages button { --a: var(--mark); --b: var(--text); --c: #ff5a4c; flex-direction: column; gap: 8px; padding: 16px 4px 13px; min-height: 124px; background: var(--panel); font: 600 21px/1 var(--head); }
@@ -50,6 +54,8 @@
   <h2 class="part" id="hudPart">On the HUD</h2>
   <div class="state" role="status"><i></i><span id="state">Looking for the HUD</span></div>
   <button class="todo hidden" id="todo"><span><b id="todoN"></b><span id="todoWhat"></span></span><svg width="12" height="20" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m2 2 8 8-8 8"/></svg></button>
+  <div class="huds hidden" id="huds" role="group" aria-label="Which HUD"></div>
+  <p class="hudNote" id="hudNote" role="status"></p>
   <div class="pages" id="pages" role="group" aria-label="What the HUD shows"></div>
   <button class="find" data-act="drive"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18a9 9 0 1 1 18 0M12 18l4-6"/></svg>Drive screen on this phone</button>
   <button class="find" data-act="live"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 13h4l3-8 5 14 3-6h5"/></svg>Live readings and tips</button>
@@ -95,6 +101,21 @@
   const press = (id) => document.querySelectorAll('[data-page]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.page === id));
   document.querySelectorAll('[data-act]').forEach((b) => { b.onclick = () => act(b.dataset.act); });
 
+  /* ---------- which HUD ---------- */
+  const PIC = {
+    rally: '<g transform="translate(8 4)"><text x="4" y="58" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="46" fill="#fff">84</text><path d="M62 74V52q0-22 20-22h6" fill="none" stroke="#ffd21f" stroke-width="11"/><path d="m86 14 24 16-24 16z" fill="#ffd21f"/><text x="116" y="74" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="66" fill="#fff">4</text></g>',
+    eva: '<g fill="none" stroke="#ff9d5c" stroke-width="2.5"><path d="M18 28V16h12M130 16h12v12M18 72v12h12M130 84h12V72"/></g><path d="m80 24 30 52H50z" fill="none" stroke="#ff2a1a" stroke-width="5" stroke-linejoin="round"/><path d="M80 42v15M80 63v5" stroke="#ff2a1a" stroke-width="6"/>',
+  };
+  let hudKey = '', want = '', wantAt = 0;
+  function drawHuds(s) {
+    const k = s.up && s.huds; $('huds').classList.toggle('hidden', !k); if (!k) { $('hudNote').textContent = ''; hudKey = ''; return; }
+    const now = k.hud !== k.shown, on = want && Date.now() - wantAt < 9000 && k.hud !== want && !k.error ? want : k.hud, eva = k.huds.find((h) => h.id === 'eva');
+    if (now && Date.now() - (drawHuds.at || 0) > 2500) { drawHuds.at = Date.now(); act('look'); }
+    $('hudNote').textContent = now || on !== k.hud ? 'Starting. The first time takes a minute; the other one stays on until then.' : k.error ? k.error : eva && !eva.ready ? 'Evangelion isn\'t on the Pi yet. Connect the Pi to Wi-Fi and run carhud update once.' : on === 'eva' ? 'It changes its screens by itself. The co-driver is quiet.' : '';
+    const key = JSON.stringify([k.huds, on]); if (key === hudKey) return; hudKey = key;
+    $('huds').replaceChildren(...k.huds.map((h) => { const b = el('button', { 'aria-pressed': String(h.id === on), onclick: () => { if (h.id === k.hud) return; want = h.id; wantAt = Date.now(); k.error = ''; act('hud', h.id); drawHuds(s); } }); b.disabled = !h.ready; b.innerHTML = '<svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' + (PIC[h.id] || '') + '</svg>'; b.append(h.name); return b; }));
+  }
+
   const TICK = '<svg class="tick" viewBox="0 0 28 28" role="img" aria-label="Done"><circle cx="14" cy="14" r="13" fill="currentColor"/><path d="m8 14.5 4 4 8-9" fill="none" stroke="var(--bg)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     OPEN = '<svg class="open" viewBox="0 0 28 28" role="img" aria-label="To do"><circle cx="14" cy="14" r="11.5" fill="none" stroke="currentColor" stroke-width="3"/></svg>',
     INFO = '<svg class="info" viewBox="0 0 28 28" aria-hidden="true"><path d="M3 7h22v13H3zM9 24h10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -133,7 +154,7 @@
   window.show = function (s) {
     document.body.classList.toggle('up', s.up && !s.quiet);
     $('state').textContent = s.up && s.quiet ? 'Bluetooth is connected, but the HUD isn\'t answering. Trying again.' : s.up ? 'Connected over ' + s.over : !s.bt.allowed ? 'Bluetooth isn\'t allowed yet' : 'Looking for the HUD. It connects by itself when the car is on.';
-    press(s.up ? s.page : ''); $('pages').classList.toggle('hidden', !!s.plain); $('voiceLine').classList.toggle('hidden', !!s.plain); $('hudPart').textContent = s.plain ? 'The HUD' : 'On the HUD';
+    drawHuds(s); press(s.up ? s.page : ''); $('pages').classList.toggle('hidden', !!s.plain); $('voiceLine').classList.toggle('hidden', !!s.plain); $('hudPart').textContent = s.plain ? 'The HUD' : 'On the HUD';
     const left = steps(s).filter((x) => !x.info && !x.done);
     $('todo').classList.toggle('hidden', !left.length); $('todoN').textContent = left.length === 1 ? 'One thing left to set up' : left.length + ' things left to set up'; $('todoWhat').textContent = left.map((x) => x.id).join(', ');
     $('setupNote').textContent = left.length ? 'Connection, location and directions' : 'Everything is on';

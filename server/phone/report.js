@@ -16,6 +16,8 @@ class Report {
         this._write('the Pi started. The run before lasted ' + mins(b.up) + ' and ' + (b.clean ? 'was shut down properly' : 'stopped without a shutdown (power gone, or it froze)')
             + '. Last seen: power ' + (b.now ? 'TOO LOW' : b.low ? 'had been TOO LOW' : 'fine') + (b.temp ? ', ' + Math.round(b.temp) + ' °C' : '') + (b.app ? ', app on Bluetooth' : ', no app') + (b.obd ? ', OBD ' + b.obd : ''));
     }
+    /** how long it took until the HUD was on the screen (seconds since Linux started) */
+    booted(b) { this.first = b; this._write('the HUD is on the screen, ' + b.hud + ' s after the start (its server after ' + b.server + ' s)'); }
     /** every 20 seconds: still alive, and how things are. A sudden end leaves the last one behind */
     async beat(o) {
         const t = parseInt((await run('vcgencmd', ['get_throttled'])).split('=')[1] || '0', 16), now = !!(t & 1);
@@ -43,6 +45,7 @@ class Report {
             'Android app: ' + (connected ? 'connected over Bluetooth' : 'not on Bluetooth'),
             'OBD:         ' + (obd || 'off'),
             'Power:       ' + (isNaN(t) ? 'unknown' : t & 1 ? 'TOO LOW RIGHT NOW: the supply or cable is too weak' : t & 0x10000 ? 'was TOO LOW since the Pi started: the supply or cable is too weak' : 'fine since the Pi started'),
+            'Last boot:   ' + (this.first ? 'HUD on the screen after ' + this.first.hud + ' s, its server after ' + this.first.server + ' s' : 'not measured (no HUD screen since the Pi started, or the HUD was restarted later)'),
             'Hotspot:     ' + (fs.existsSync('/run/carhud/hotspot') ? 'on' : 'off'),
             'Bluetooth:   its line runs at ' + (lineSpeed() || 'an unknown speed') + (fs.existsSync('/run/carhud-reboot') ? '; RESTART THE PI for the new speed' : ''),
             'Radio, USB:  ' + (errors.length ? kinds(errors) + ' since the Pi started, the last ones:\n  ' + errors.slice(-6).join('\n  ') : 'no errors seen'),

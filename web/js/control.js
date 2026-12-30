@@ -1,7 +1,7 @@
 /* control.js: the CarHUD control panel (/) */
 (function () {
   'use strict';
-  const { api, connect, fmt, $, h } = CarHud;
+  const { api, connect, fmt, $, h, DRIVE } = CarHud;
 
   const SIGNALS = [
     // key, label, min, max, step, unit, decimals
@@ -54,7 +54,7 @@
   $('#bShot').onclick = () => { const a = h('a', { href: view.screenshot(), download: 'rallyhud-' + Date.now() + '.png' }); a.click(); };
 
   const pix = connect({ target: 'hud', data: false, fps: Number($('#fps').value) || 0 }, {
-    message: (m) => view.message(m),
+    message: (m) => view.message(m), binary: (b) => view.binary(b),
   });
   $('#fps').onchange = () => { prefs.fps = Number($('#fps').value); savePrefs(); pix.reopen({ fps: prefs.fps }); };
   setInterval(() => {
@@ -75,6 +75,7 @@
     if (m.t === 'state') { st = m; renderState(); }
     else if (m.t === 'values') { values = m; renderLive(); renderGear(); }
     else if (m.t === 'settings') { settings = m; renderSettings(); }
+    else if (m.t === 'status') $('#appStatus').textContent = m.s;
     else if (m.t === 'log') addLog(m);
     else if (m.t === 'obd') renderObd(m.snap);
     else if (m.t === 'stats') renderStreams(m);
@@ -134,8 +135,14 @@
     $('#ver').textContent = 'v' + st.version;
     document.querySelectorAll('#srcSeg button[data-s]').forEach((b) => b.classList.toggle('on', st.auto ? b.dataset.s === 'auto' : b.dataset.s === st.source));
     $('#srcNote').textContent = SRC_NOTES[st.auto ? 'auto' : st.source] + (st.auto ? ' Now: ' + st.source + '.' : '');
+    const eva = st.shown === 'eva'; $('#evaCard').hidden = !eva; $('#pageCard').hidden = eva;
+    $('#hudSeg').replaceChildren(...st.huds.map((x) => h('button', { class: st.hud === x.id ? 'on' : '', onclick: () => pick(x.id) }, x.name)));
+    $('#hudNote').textContent = st.hud !== st.shown ? 'Starting. The first time takes a minute.' : st.hudError || '';
+    document.querySelectorAll('#driveSeg button').forEach((b) => b.classList.toggle('on', String(st.drive) === b.dataset.v));
     renderSignals();
   }
+  const pick = (hud) => api('/api/hud', { hud });
+  DRIVE.forEach(([v, name]) => $('#driveSeg').append(h('button', { 'data-v': String(v), onclick: () => api('/api/drive', { value: v }) }, name)));
   document.querySelectorAll('#srcSeg button[data-s]').forEach((b) => { b.onclick = () => api('/api/source', { source: b.dataset.s }); });
   $('#bHold').onclick = () => api('/api/hold', {});
   $('#bSay').onclick = () => api('/api/rally/say', {});
@@ -194,9 +201,9 @@
   function renderSettings() {
     const box = $('#settings');
     const seg = $('#pageSeg'); seg.innerHTML = '';
-    settings.schema.find((s) => s.key === 'page').options.forEach(([id, name]) => seg.append(h('button', { class: settings.values.page === id ? 'on' : '', onclick: () => api('/api/rally/page', { page: id }) }, name)));
+    ((settings.schema.find((s) => s.key === 'page') || {}).options || []).forEach(([id, name]) => seg.append(h('button', { class: settings.values.page === id ? 'on' : '', onclick: () => api('/api/rally/page', { page: id }) }, name)));
     box.innerHTML = ''; box.classList.remove('muted');
-    settings.schema.filter((s) => s.key !== 'page').forEach((s) => {
+    settings.schema.filter((s) => s.key !== 'page' && s.key !== 'demo').forEach((s) => {
       if (s.showWhen && !s.showWhen.some((w) => Object.keys(w).every((k) => settings.values[k] === w[k]))) return;
       let ctl;
       if (s.type === 'bool') {

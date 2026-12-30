@@ -29,6 +29,8 @@
 <script src="/js/pacenotes.js"></script>
 <script src="/js/rally.js"></script>
 <script src="/js/hudview.js"></script>
+<script src="/js/evaview.js"></script>
+<script src="/js/hudpick.js"></script>
 <script>
 /* The HUD on its own screen.
  *   /hud?mirror=1   flip left-right for the windshield      /hud?flip=1   flip upside down
@@ -41,9 +43,11 @@
   ['mirror', 'flip', 'stats', 'native'].forEach((k) => body.classList.toggle(k, on(k)));
   const view = new HudView(document.getElementById('c'), {});
   const link = CarHud.connect({ target: view.opts.target, data: false, fps: Number(q.get('fps')) || 0 }, {
-    message: (m) => view.message(m),
+    message: (m) => view.message(m), binary: (b) => view.binary(b),
     open: () => body.classList.remove('lost'),
   });
+  /* tells the server when the first picture is up, for the boot time */
+  const first = setInterval(() => { if (link.open && view.drawn) { clearInterval(first); link.ws.send('{"t":"drawn"}'); } }, 100);
   setInterval(() => {
     body.classList.toggle('lost', !link.open && link.closedSince && Date.now() - link.closedSince > 2000);
     if (!body.classList.contains('stats')) return;

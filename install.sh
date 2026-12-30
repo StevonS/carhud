@@ -134,7 +134,7 @@ if [ -d "$ATLAS_DIR" ]; then echo "found $ATLAS_DIR"; else echo "not installed: 
 # ---------------------------------------------------------------------------------------------
 step "5/9  Commands"
 chown -R "$USER_NAME:$USER_NAME" "$DIR"
-chmod +x "$DIR/bin/carhud" "$DIR/system/carhud-screens" "$DIR/system/carhud-mode" "$DIR/system/carhud-update" "$DIR/system/carhud-wifi" "$DIR/system/carhud-audio" "$DIR/system/carhud-lcd"
+chmod +x "$DIR/system/eva-setup.sh" "$DIR/bin/carhud" "$DIR/system/carhud-screens" "$DIR/system/carhud-mode" "$DIR/system/carhud-update" "$DIR/system/carhud-wifi" "$DIR/system/carhud-audio" "$DIR/system/carhud-lcd"
 # v1 copied these in; v2 links them to this checkout so updates reach them
 rm -f /usr/local/bin/carhud-screens /usr/local/bin/carhud-mode
 ln -sf "$DIR/bin/carhud" /usr/local/bin/carhud
@@ -157,6 +157,13 @@ else rm -f "$RULE" /usr/local/sbin/carhud-apply; echo "updates from the phone ap
 if grep -qE '^LCD_MODEL=.+' /etc/carhud.conf 2>/dev/null && ! command -v ffmpeg >/dev/null; then
     apt-get install -y --no-install-recommends ffmpeg || echo "WARNING: no ffmpeg: the 3.5\" LCD stays blank (sudo apt install ffmpeg)"
 fi
+
+# the second HUD (Evangelion), from its own project. Without it, or without internet, everything else still works
+echo "Evangelion HUD:"
+EVA_DIR=$(conf_get EVA_DIR); EVA_DIR=${EVA_DIR:-/opt/evahud}
+if [ "$(conf_get EVA_HUD)" = 0 ]; then echo "  off (EVA_HUD=0)"; echo off > "$STATE/eva"
+elif bash "$DIR/system/eva-setup.sh" "$EVA_DIR" "$STATE" "$USER_NAME" 2>&1 | sed 's/^/  /'; then echo ready > "$STATE/eva"
+else echo missing > "$STATE/eva"; echo "  NOTE: the Evangelion HUD isn't there yet. On Wi-Fi, carhud update gets it."; fi
 
 step "6/9  Desk apps, music folder, USB rules"
 sudo -u "$USER_NAME" mkdir -p "$USER_APPS" "$MEDIA"

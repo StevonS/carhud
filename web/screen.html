@@ -63,6 +63,8 @@
 <script src="/js/pacenotes.js"></script>
 <script src="/js/rally.js"></script>
 <script src="/js/hudview.js"></script>
+<script src="/js/evaview.js"></script>
+<script src="/js/hudpick.js"></script>
 <script>
 /* The phone as the HUD screen. Add it to the home screen: it opens straight into the HUD, full screen.
  * Lying flat on the dash under the windshield: turn on Mirror (and Flip or Turn to suit how it lies).
@@ -91,7 +93,7 @@
   /* the HUD itself */
   const view = new HudView($('#c'), { target: 'hud' });
   const link = connect({ target: 'hud', data: false, role: 'phone-screen' }, {
-    message: (m) => view.message(m),
+    message: (m) => view.message(m), binary: (b) => view.binary(b),
     open: () => body.classList.remove('lost'),
   });
   setInterval(() => {

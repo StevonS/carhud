@@ -70,6 +70,8 @@ public class MainActivity extends Activity {
     private void tapped(String what, final String value) {
         if ("ready".equals(what)) ready = true;
         else if ("page".equals(what)) { for (String p : HudClient.PAGES) if (p.equals(value)) go(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.setPage(o, value); } }); }
+        else if ("hud".equals(what)) { if (value.equals("rally") || value.equals("eva")) go(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.setHud(o, value); } }); }
+        else if ("look".equals(what) && value.isEmpty()) look();
         else if ("hear".equals(what)) go(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.hearVoice(o); } });
         else if ("voice".equals(what)) hud().voice.set(!hud().voice.on());
         else if ("routes".equals(what)) startActivity(new Intent(this, PageActivity.class));
@@ -115,6 +117,7 @@ public class MainActivity extends Activity {
     }
     private boolean mayLocate() { return checkSelfPermission("android.permission.ACCESS_FINE_LOCATION") == PackageManager.PERMISSION_GRANTED; }
     private boolean silent() { Tunnel t = hud().client.tunnel; return t != null && t.silent() > 8; }
+    private static Object huds(String s) { try { return s.isEmpty() ? JSONObject.NULL : new JSONObject(s); } catch (JSONException e) { return JSONObject.NULL; } }
     private void tell() {
         if (!ready) return; if (updates) hud().updater.look();
         Hud h = hud(); boolean bt = h.overBluetooth(), up = bt || reached; String hv = h.client.hudVersion, av = h.client.appVersion;
@@ -122,7 +125,7 @@ public class MainActivity extends Activity {
         else if (missed && ++ticks % 4 == 0) look();                   // is it answering again?
         try {
             JSONObject trip = null; try { trip = new JSONObject(getSharedPreferences("rallyhud", 0).getString("tripDone", "")); } catch (JSONException e) { /* none yet */ }
-            JSONObject s = new JSONObject().put("up", up).put("plain", h.client.plain).put("quiet", bt && (missed || silent())).put("over", bt ? "Bluetooth" : "Wi-Fi").put("page", h.client.page).put("app", mine()).put("hud", hv)
+            JSONObject s = new JSONObject().put("up", up).put("plain", h.client.plain).put("huds", huds(h.client.huds)).put("quiet", bt && (missed || silent())).put("over", bt ? "Bluetooth" : "Wi-Fi").put("page", h.client.page).put("app", mine()).put("hud", hv)
                 .put("newer", HudClient.newer(av, mine()) ? av : "").put("older", av.length() > 0 && HudClient.newer(mine(), av)).put("voice", h.voice.on()).put("battery", unlimited()).put("trip", trip == null ? JSONObject.NULL : trip).put("garage", h.garage.summary(h.trips.drives(), new java.util.Date()))
                 .put("update", h.updater.json()).put("looks", Look.id(this)).put("behind", new JSONObject().put("trips", h.trips.left()).put("seconds", h.fixes.size()))
                 .put("bt", new JSONObject().put("allowed", h.bluetooth.allowed()).put("up", bt).put("paired", getSharedPreferences("rallyhud", 0).getString("hud", "").length() > 0).put("state", h.bluetooth.state).put("history", h.bluetooth.history()))

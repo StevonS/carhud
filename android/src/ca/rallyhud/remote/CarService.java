@@ -21,7 +21,7 @@ import org.json.JSONObject;
  */
 public class CarService extends MediaBrowserService {
     private static final int GRID = 2, LIST = 1;
-    private static final String ROOT = "root", TAB_PAGES = "tab_pages", TAB_MORE = "tab_more", TAB_LIVE = "tab_live", TAB_CAR = "tab_car", CAR = "car:", ONE = "live:", VOICE = "voice", TIMER = "timer_reset", HEAR = "hear";
+    private static final String ROOT = "root", TAB_PAGES = "tab_pages", TAB_MORE = "tab_more", TAB_LIVE = "tab_live", TAB_CAR = "tab_car", CAR = "car:", SWITCH = "hud:", ONE = "live:", VOICE = "voice", TIMER = "timer_reset", HEAR = "hear";
     private MediaSession session;
     private Hud hud;
 
@@ -63,7 +63,7 @@ public class CarService extends MediaBrowserService {
             l.add(item(TAB_CAR, "Garage", null, R.drawable.tab_car, MediaItem.FLAG_BROWSABLE));
             l.add(item(TAB_MORE, "Controls", null, R.drawable.tab_more, MediaItem.FLAG_BROWSABLE));
         } else if (c.plain && (TAB_PAGES.equals(parent) || TAB_MORE.equals(parent))) {
-            l.add(item(TAB_LIVE, "This HUD changes its screens by itself", "Live readings are in the Live tab", R.drawable.tab_pages, MediaItem.FLAG_BROWSABLE));
+            l.add(item(TAB_LIVE, "This HUD changes its screens by itself", "Live readings are in the Live tab", R.drawable.tab_pages, MediaItem.FLAG_BROWSABLE)); other(l, c);
         } else if (TAB_PAGES.equals(parent)) {
             for (int i = 0; i < HudClient.PAGES.length; i++)
                 l.add(item(HudClient.PAGES[i], HudClient.NAMES[i], HudClient.PAGES[i].equals(c.page) ? "On the HUD" : null, icon(HudClient.PAGES[i]), MediaItem.FLAG_PLAYABLE));
@@ -76,7 +76,7 @@ public class CarService extends MediaBrowserService {
         } else if (TAB_MORE.equals(parent)) {
             l.add(item(VOICE, c.voice ? "Turn voice off" : "Turn voice on", "Co-driver", R.drawable.voice, MediaItem.FLAG_PLAYABLE));
             l.add(item(HEAR, "Hear the voice", "Co-driver", R.drawable.hear, MediaItem.FLAG_PLAYABLE));
-            l.add(item(TIMER, "Reset timer", "Trip", R.drawable.timer, MediaItem.FLAG_PLAYABLE));
+            l.add(item(TIMER, "Reset timer", "Trip", R.drawable.timer, MediaItem.FLAG_PLAYABLE)); other(l, c);
         }
         result.sendResult(l);
     }
@@ -111,6 +111,11 @@ public class CarService extends MediaBrowserService {
         }
         if (l.isEmpty()) live(l);
     }
+    /** the HUD that isn't on, if this Pi has it */
+    private void other(List<MediaItem> l, HudClient c) {
+        if (c.plain && !c.huds.isEmpty()) l.add(item(SWITCH + "rally", "Rally HUD", "Change to it", R.drawable.codriver, MediaItem.FLAG_PLAYABLE));
+        else if (c.huds.contains("\"id\":\"eva\",\"name\":\"Evangelion\",\"ready\":true")) l.add(item(SWITCH + "eva", "Evangelion HUD", "Change to it", R.drawable.tab_pages, MediaItem.FLAG_PLAYABLE));
+    }
     private MediaItem item(String id, String title, String sub, int icon, int flag) {
         return new MediaItem(new MediaDescription.Builder().setMediaId(id).setTitle(title).setSubtitle(sub).setIconUri(uri(icon)).build(), flag);
     }
@@ -122,7 +127,8 @@ public class CarService extends MediaBrowserService {
     /* ---------- doing it ---------- */
     private void choose(final String id) {
         hud.run(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException {
-            if (VOICE.equals(id)) c.setVoice(o, !c.voice);
+            if (id.startsWith(SWITCH)) c.setHud(o, id.substring(SWITCH.length()));
+            else if (VOICE.equals(id)) c.setVoice(o, !c.voice);
             else if (HEAR.equals(id)) c.hearVoice(o);
             else if (TIMER.equals(id)) c.resetTimer(o);
             else c.setPage(o, id);

@@ -1,5 +1,11 @@
 # Changelog
 
+## RallyHUD 1.20.0, app 8.1
+- **Both HUDs in one.** The Pi now has the rally HUD and the Evangelion one, and the app's home screen chooses which is on. Also on Android Auto (Controls), the control panel, the phone page and with `carhud hud rally|eva`. The Pi remembers it. Only one of them runs at a time, and the old one stays on until the new one has drawn its first picture.
+- Trips, OBD, Bluetooth, saved routes, the garage and updates are the same for both. With the Evangelion HUD on, the co-driver is quiet and Google Maps' next turn still shows.
+- The Evangelion HUD has to be downloaded once, over Wi-Fi, with `carhud update`. Until then only the rally one can be chosen.
+- `carhud status` and the connection report say how long the last boot took until the HUD was on the screen.
+
 ## RallyHUD 1.19.0, app 8.0
 - **Update the HUD from the phone.** Updates in the app looks on GitHub when you tap it, and the Pi then downloads the new version over Bluetooth with the phone's mobile data. No password needed, after one last `carhud update` that sets it up.
 - **Nothing gets lost when Bluetooth drops.** The phone keeps your route while the HUD can't hear it and hands it over later, also days later. Trips get their missing pieces and are copied again. When you're standing still, it catches up at full speed.

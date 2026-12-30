@@ -22,6 +22,8 @@ public class HudClient {
     public volatile boolean voice = true;
     /** the Evangelion HUD: it changes its screens by itself and has no co-driver */
     public volatile boolean plain;
+    /** the HUDs that this Pi can show, as the Pi says it: {"hud":chosen,"shown":on the screen,"huds":[{id,name,ready}],"error":...}; empty: an older one, that only has its own */
+    public volatile String huds = "";
     /** the HUD's own version, and the app version that goes with it */
     public volatile String hudVersion = "", appVersion = "";
     /** is `a` newer than `b`? 3.10 is newer than 3.9 */
@@ -45,12 +47,14 @@ public class HudClient {
         String s = call(o, "GET", "/api/rally", null);
         String p = find(s, "\"page\":\"([a-z]+)\""), v = find(s, "\"voice\":(true|false)");
         String hv = find(s, "\"hudVersion\":\"([\\d.]+)\""), av = find(s, "\"appVersion\":\"([\\d.]+)\"");
-        plain = s.contains("\"pages\":[]");
+        plain = s.contains("\"pages\":[]"); String k = find(s, "\"pick\":(\\{\"hud\":.*?\\],\"error\":\"(?:[^\"\\\\]|\\\\.)*\"\\})"); huds = k == null ? "" : k;
         if (hv != null) hudVersion = hv;
         if (av != null) appVersion = av;
         if (p != null) page = p;
         if (v != null) voice = v.equals("true");
     }
+    /** rally or eva. The Pi answers at once or after 4 seconds, when the other one still has to start */
+    public void setHud(Opener o, String hud) throws IOException { huds = call(o, "POST", "/api/hud", "{\"hud\":\"" + hud + "\"}"); plain = huds.contains("\"hud\":\"eva\""); if (!plain) { String p = page; refresh(o); if (page.isEmpty()) page = p; } }
     public void setPage(Opener o, String p) throws IOException { page(o, "{\"page\":\"" + p + "\"}"); }
     public void turn(Opener o, int by) throws IOException { page(o, "{\"by\":" + by + "}"); }
     private void page(Opener o, String body) throws IOException { String p = find(call(o, "POST", "/api/rally/page", body), "\"page\":\"([a-z]+)\""); if (p != null) page = p; }

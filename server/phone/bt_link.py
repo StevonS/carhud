@@ -40,7 +40,7 @@ PIECE = 8192
 PROXY = 8079
 INTERNET = ('github.com:443',)
 LIMIT = 20_000_000
-ALLOWED = re.compile(r'^(GET|POST) /api/(rally(/page|/timer/reset|/say|/calls)?(\?ulaw=1)?|setting|live|trips/report|trips(/(get|csv|gpx|care|rename|delete|end|baseline|clock))?(\?[\w=&.-]*)?|drive|phone/(gps|track|roads|gmaps|report|update))$')
+ALLOWED = re.compile(r'^(GET|POST) /api/(hud|rally(/page|/timer/reset|/say|/calls)?(\?ulaw=1)?|setting|live|trips/report|trips(/(get|csv|gpx|care|rename|delete|end|baseline|clock))?(\?[\w=&.-]*)?|drive|phone/(gps|track|roads|gmaps|report|update))$')
 RECORD = '''<?xml version="1.0" encoding="UTF-8" ?>
 <record>
   <attribute id="0x0001"><sequence><uuid value="%s"/></sequence></attribute>

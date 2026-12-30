@@ -1,18 +1,18 @@
-/* hudview.js: the live HUD on a canvas, from the server's {t:'rally'} and {t:'road'} messages.
- *   const view = new HudView(canvas, { backdrop: false });  view.message(m)
+/* hudview.js: the live rally HUD on a canvas, from the server's {t:'rally'} and {t:'road'} messages.
+ *   const view = new RallyView(canvas, { backdrop: false });  view.message(m)
  * The server sends 15 pictures' worth of data a second; this moves the car along the road in between.
  */
 (function () {
   'use strict';
   if (document.fonts && window.FontFace) [[600], [700]].forEach(([w]) => { const f = new FontFace('Barlow Condensed', 'url(/fonts/barlow-condensed-latin-' + w + '-normal.woff2)', { weight: String(w) }); f.load().then((x) => document.fonts.add(x)).catch(() => {}); });
 
-  class HudView {
+  class RallyView {
     constructor(canvas, opts) {
       this.canvas = canvas; this.opts = Object.assign({ target: 'hud', backdrop: false }, opts || {});
       canvas.width = 800; canvas.height = 480;
       this.hud = new RallyHud(canvas); this.frame = null; this.road = null;
       this.stats = { fps: 0, mps: 0, kbps: 0, age: null }; this._n = 0; this._m = 0; this._b = 0; this._t = performance.now(); this._last = 0;
-      const loop = (t) => { requestAnimationFrame(loop); if (t - this._last > 30) { this._last = t; this.draw(t); } };
+      const loop = (t) => { requestAnimationFrame(loop); if (!this.off && t - this._last > 30) { this._last = t; this.draw(t); } };
       requestAnimationFrame(loop);
     }
     set(k, v) { this.opts[k] = v; }
@@ -36,5 +36,5 @@
     }
     screenshot() { const c = document.createElement('canvas'); c.width = 800; c.height = 480; const g = c.getContext('2d'); g.fillRect(0, 0, 800, 480); g.drawImage(this.canvas, 0, 0); return c.toDataURL('image/png'); }
   }
-  window.HudView = HudView;
+  window.RallyView = RallyView;
 })();

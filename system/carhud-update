@@ -26,11 +26,13 @@ if [ "${1:-}" = "--check" ]; then
 fi
 UNFINISHED=0; [ "$(cat /var/lib/carhud/applied 2>/dev/null)" = unfinished ] && UNFINISHED=1
 if [ "$LOCAL" = "$REMOTE" ] && [ $UNFINISHED = 1 ]; then echo "The last update stopped half way: doing it again."; fi
+# the second HUD couldn't be downloaded last time: on Wi-Fi, try again
+if [ "$LOCAL" = "$REMOTE" ] && [ "$FETCH" != phone ] && [ "$(cat /var/lib/carhud/eva 2>/dev/null)" = missing ]; then echo "Getting the Evangelion HUD."; UNFINISHED=1; fi
 if [ "$LOCAL" = "$REMOTE" ] && [ $UNFINISHED = 0 ] && [ "${1:-}" != "--force" ]; then echo "Already up to date."; [ -z "$FETCH" ] || exit 3; exit 0; fi
 if [ "$FETCH" = phone ]; then
     pkgs() { sed -n '/^PKGS="/,/"$/p' | sed -e 's/^PKGS="//' -e 's/"$//'; }
     if [ "$($GIT show "origin/$BRANCH:install.sh" | pkgs)" != "$(cat /var/lib/carhud/packages 2>/dev/null)" ]; then echo "The system packages changed: that needs Wi-Fi."; exit 5; fi
-    if [ -f eva.ref ] && [ "$($GIT show "origin/$BRANCH:eva.ref")" != "$(cat eva.ref)" ]; then echo "The HUD project changed: that needs Wi-Fi."; exit 5; fi
+    if [ -f eva.ref ] && [ "$(cat /var/lib/carhud/eva 2>/dev/null)" = ready ] && [ "$($GIT show "origin/$BRANCH:eva.ref")" != "$(cat eva.ref)" ]; then echo "The HUD project changed: that needs Wi-Fi."; exit 5; fi
 fi
 
 if [ -n "$($GIT status --porcelain --untracked-files=no)" ]; then

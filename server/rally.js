@@ -193,7 +193,7 @@ class Rally extends EventEmitter {
             const say = this.caller.update({ at, speed: v.speed, notes: road.notes, timing: this.set.timing }, now / 1000);
             if (say) this.emit('call', say);
         }
-        if (this.n % 2) return;
+        if (this.n % (this.quiet ? 8 : 2)) return;       // quiet: the other HUD is on, and this only feeds the phone
         if (at !== null && road && (!this.sent || this.sent.id !== road.id || at > this.sent.to - 900 && this.sent.to < road.line.length - 1 || at < this.sent.from)) this._sendRoad(at);
         else if (at === null && this.sent) { this.sent = null; this.emit('road', { t: 'road', road: null }); }
         const f = this.frame(at);

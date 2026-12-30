@@ -1,8 +1,9 @@
 # RallyHUD
 
-A rally-themed head-up display for a car, on a Raspberry Pi. It's a separate version of [CarHUD](https://github.com/StevonS/carhud/tree/main) (the Evangelion one): same OBD-II, phone link, desk and updater, with a new HUD in place of the EVA app.
+A head-up display for a car, on a Raspberry Pi, with two HUDs in one install: a rally-themed one with a co-driver, and the Evangelion one ([idrive7-EVAHUD](https://github.com/PenguinDukeYDAuto/idrive7-EVAHUD)). You choose which is on in the phone app, on the car's screen, on the control panel or with `carhud hud rally|eva`; only one runs at a time. OBD-II, trips, Bluetooth, Google Maps and updates are the same for both.
 
-- **HUD screen**, reflected off the windshield, with six pages and your speed on every one: Map, Co-driver, Engine, Timer, G-force and Night
+- **Two HUDs**, changed from the app: Rally and Evangelion. The Evangelion one is downloaded by `install.sh` or `carhud update`, over Wi-Fi (`EVA_HUD=0` in the settings leaves it out)
+- **Rally HUD screen**, reflected off the windshield, with six pages and your speed on every one: Map, Co-driver, Engine, Timer, G-force and Night
 - **Co-driver**: pace notes worked out from the shape of the road ("three left, into two right, 200"), shown and spoken in one of four natural voices, with or without a route set
 - **Phone app**: changes pages, picks the voice, plans routes, saves them, loads GPX files, shares GPS
 - **Desk screen, OBD-II, Bluetooth music, control panel**: as in CarHUD
@@ -48,7 +49,7 @@ git fetch origin
 git checkout rally
 sudo bash install.sh --update
 ```
-Your settings, paired phones, learned gears and music stay. To go back to the Evangelion HUD, do the same with `git checkout main`. `carhud update` always updates whichever one you're on.
+Your settings, paired phones, learned gears and music stay. For the Evangelion HUD, choose it in the app; the `main` branch is the one with only that HUD. `carhud update` always updates whichever one you're on.
 
 ### Updating
 ```
@@ -302,7 +303,7 @@ All in `/etc/carhud.conf`, with comments. Restart after changes: `sudo systemctl
 WebSocket `/ws`: `?target=hud` for the HUD's `rally` and `road` messages; also `state`, `values`, `obd`, `settings`, `status`, `log` (with `?log=1`).
 
 ## Credits
-- Built on CarHUD. Its original Evangelion HUD, [idrive7-EVAHUD](https://github.com/PenguinDukeYDAuto/idrive7-EVAHUD), isn't used here.
+- Built on CarHUD. The Evangelion HUD is [idrive7-EVAHUD](https://github.com/PenguinDukeYDAuto/idrive7-EVAHUD), by bimmer-lab and DukeAPenguin (MIT); how its layers are drawn (`web/js/evaview.js`) is adapted from it.
 - Voices made with [Piper](https://github.com/OHF-voice/piper1-gpl) from LibriTTS (CC BY 4.0): see `sounds/voices/LICENSE.txt`.
 - Font: Barlow Condensed (OFL, `web/fonts/OFL.txt`). Roads and routes: © OpenStreetMap contributors, via Overpass, OSRM and Nominatim.
 - Atlas is North American Motorsports Research's own software; this project isn't connected with them.
