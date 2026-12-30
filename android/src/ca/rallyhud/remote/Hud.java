@@ -48,7 +48,7 @@ final class Hud implements HudClient.Opener {
         // the car's hotspot has no internet, so Android would send our requests out over mobile data: ask for the Wi-Fi itself
         ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
         cm.requestNetwork(new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), new ConnectivityManager.NetworkCallback() {
-            @Override public void onAvailable(Network n) { wifi = n; }
+            @Override public void onAvailable(Network n) { wifi = n; client.wifiAgain(); }
             @Override public void onLost(Network n) { if (n.equals(wifi)) wifi = null; }
         });
     }
@@ -70,14 +70,17 @@ final class Hud implements HudClient.Opener {
     /** the car right now, for the phone's Live page and the car's screen; null when the HUD doesn't answer */
     volatile org.json.JSONObject live; volatile boolean liveOld;
     private final ExecutorService eyes = Executors.newSingleThreadExecutor();
+    private volatile long liveAt; private final java.util.List<Runnable> waiting = new java.util.ArrayList<Runnable>();
     private final java.util.concurrent.atomic.AtomicBoolean looking = new java.util.concurrent.atomic.AtomicBoolean();
     /** asks once, unless it's still waiting for the last answer; `then` runs on the main thread */
-    void live(final Runnable then) {
+    void live(Runnable then) {
+        synchronized (waiting) { waiting.add(then); }              // several can ask at once: the car's screen, the phone's. Each hears of it, or its page stops
         if (!looking.compareAndSet(false, true)) return;
         eyes.execute(new Runnable() { @Override public void run() {
-            try { if (!reachable()) throw new IOException("away"); live = new org.json.JSONObject(client.live(Hud.this)); liveOld = false; }
-            catch (IOException e) { live = null; String m = String.valueOf(e.getMessage()); liveOld = m.endsWith("403") || m.endsWith("404"); } catch (org.json.JSONException e) { live = null; } finally { looking.set(false); }
-            ui.post(then);
+            try { if (!reachable()) throw new IOException("away"); live = new org.json.JSONObject(client.live(Hud.this)); liveOld = false; liveAt = android.os.SystemClock.elapsedRealtime(); }
+            catch (IOException e) { if (android.os.SystemClock.elapsedRealtime() - liveAt > 12000) live = null; String m = String.valueOf(e.getMessage()); liveOld = m.endsWith("403") || m.endsWith("404"); } catch (org.json.JSONException e) { live = null; } finally { looking.set(false); }
+            final java.util.List<Runnable> l; synchronized (waiting) { l = new java.util.ArrayList<Runnable>(waiting); waiting.clear(); }
+            for (Runnable r : l) ui.post(r);
         } });
     }
     /** brings the phone's copies up to date, in the background; does nothing while it's still busy with that */

@@ -38,6 +38,7 @@ class Phone extends EventEmitter {
         const env = Object.assign({}, process.env, {
             CARHUD_PORT: String(this.cfg.port), CARHUD_BT_NAME: this.cfg.PHONE_NAME, CARHUD_BT_ANCS: this.cfg.on('PHONE_NOTIFICATIONS') ? '1' : '0',
             CARHUD_BT_STATE: path.join(this.cfg.DATA_DIR, 'bluetooth.json'), CARHUD_BT_ADAPTER: this.cfg.PHONE_ADAPTER || '',
+            CARHUD_PHONE_SHELL: this.cfg.PHONE_SHELL === '0' ? '0' : '1',
             CARHUD_BT_AUTOPAIR: this.cfg.PHONE_PAIR_CONFIRM === '1' ? '0' : '1',
         });
         const c = spawn(this.cfg.PHONE_PYTHON || 'python3', ['-u', path.join(__dirname, 'bt_helper.py')], { stdio: ['pipe', 'pipe', 'pipe'], env });

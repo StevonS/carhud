@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>RallyHUD</title>
+<script>document.documentElement.dataset.look = (/[?&]look=([a-z]+)/.exec(location.search) || [0, 'night'])[1];</script>
+<!-- A terminal on the Pi over Bluetooth: a real ssh login there, which asks for the Pi's password. DebugActivity calls got(base64),
+     line(state) and ended(); typing goes through a box of its own, because Android's keyboards rewrite words inside a terminal. -->
+<style>/*APP.CSS*/</style>
+<link rel="stylesheet" href="vendor/xterm.css">
+<style>
+  html, body { height: 100%; margin: 0; overflow: hidden; } main { height: 100%; display: flex; flex-direction: column; padding: 8px 12px 10px; box-sizing: border-box; gap: 8px; }
+  .top h1 { flex: 1; } .state { color: var(--dim); font-size: 14px; }
+  #term { flex: 1; min-height: 60px; background: #000; border-radius: 8px; padding: 6px; overflow: hidden; }
+  .strip { display: flex; gap: 6px; overflow-x: auto; flex: none; scrollbar-width: none; } .strip::-webkit-scrollbar { display: none; }
+  .strip button { flex: none; min-height: 44px; min-width: 48px; padding: 0 13px; font-size: 15px; background: var(--panel); } .strip button[aria-pressed=true] { background: var(--accent); color: var(--on); }
+  form { display: flex; gap: 8px; flex: none; margin: 0; } form input { flex: 1; min-width: 0; min-height: 50px; padding: 0 14px; font: 400 16px/1.2 ui-monospace, monospace; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; box-sizing: border-box; } form button { min-height: 50px; padding: 0 18px; }
+  #again { flex: none; } .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><button class="back" id="back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H5m6-7-7 7 7 7"/></svg></button><h1>Debug</h1><span class="state" id="state" role="status">Connecting…</span></div>
+  <div id="term"></div>
+  <button id="again" class="primary hidden">Connect again</button>
+  <div class="strip" id="cmds" aria-label="Commands"></div>
+  <div class="strip" id="keys" aria-label="Keys"></div>
+  <form id="f"><input id="in" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" aria-label="Type here" placeholder="Command"><button class="primary">Send</button></form>
+</main>
+<script src="vendor/xterm.js"></script>
+<script src="vendor/addon-fit.js"></script>
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id), pi = window.RallyDebug || { type() {}, open() {}, size() {}, copy() {}, close() {} };
+  const term = new Terminal({ fontSize: 12, fontFamily: 'ui-monospace, monospace', scrollback: 3000, disableStdin: true, cursorBlink: true, theme: { background: '#000000' } }), fit = new FitAddon.FitAddon();
+  term.loadAddon(fit); term.open($('term'));
+  const utf = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+  let up = false, inside = false, ctrl = false, tail = '';
+  const send = (s) => { if (up) pi.type(utf(s)); };
+  term.onData(send);                                  // the terminal's own answers to the programs in it
+  function btn(box, name, on, label) { const b = document.createElement('button'); b.type = 'button'; b.textContent = name; if (label) b.setAttribute('aria-label', label); b.onclick = on; $(box).append(b); return b; }
+  // only offered once you're logged in: until then they'd be typed as the password
+  const cmds = [['Status', 'carhud status'], ['Bluetooth', 'carhud bluetooth'], ['OBD', 'carhud obd'], ['Log', 'carhud log'], ['Follow log', 'carhud log -f'], ['Wi-Fi', 'carhud wifi'], ['Power', 'vcgencmd get_throttled; vcgencmd measure_temp'], ['Boot time', 'systemd-analyze; systemd-analyze blame | head -15'], ['Restart HUD', 'carhud restart']].map(([n, c]) => btn('cmds', n, () => { send('\x15' + c + '\r'); }));
+  const cb = btn('keys', 'Ctrl', () => { ctrl = !ctrl; cb.setAttribute('aria-pressed', ctrl); $('in').placeholder = ctrl ? 'Ctrl + a letter' : 'Command'; $('in').focus(); }); cb.setAttribute('aria-pressed', 'false');
+  [['Ctrl C', '\x03', 'Stop what\'s running'], ['Tab', '\t'], ['Esc', '\x1b'], ['↑', '\x1b[A', 'Up'], ['↓', '\x1b[B', 'Down'], ['←', '\x1b[D', 'Left'], ['→', '\x1b[C', 'Right'], ['Enter', '\r'], ['⌫', '\x7f', 'Backspace'], ['q', 'q'], ['y', 'y'], ['n', 'n']].forEach(([n, s, l]) => btn('keys', n, () => send(s), l));
+  btn('keys', 'Copy all', () => { term.selectAll(); pi.copy(term.getSelection().trimEnd()); term.clearSelection(); });
+  btn('keys', 'Clear', () => term.clear());
+  $('in').oninput = () => { const c = $('in').value.slice(-1).toLowerCase(); if (ctrl && c >= 'a' && c <= 'z') { send(String.fromCharCode(c.charCodeAt(0) - 96)); $('in').value = ''; cb.click(); } };
+  $('f').onsubmit = (e) => { e.preventDefault(); send($('in').value + '\r'); $('in').value = ''; };
+  $('back').onclick = () => pi.close();
+  $('again').onclick = () => begin();
+
+  function secret(on) { if (($('in').type === 'password') === on) return; $('in').type = on ? 'password' : 'text'; $('in').placeholder = on ? 'The Pi\'s password' : 'Command'; }
+  function draw() { $('cmds').classList.toggle('hidden', !inside); $('again').classList.toggle('hidden', up); $('f').classList.toggle('hidden', !up); $('keys').classList.toggle('hidden', !up); refit(); }
+  function begin() { up = true; inside = false; tail = ''; $('state').textContent = 'Connecting…'; pi.open(term.cols, term.rows); draw(); }
+  let sized = '';
+  function refit() { try { fit.fit(); } catch (e) { return; } const k = term.cols + 'x' + term.rows; if (k !== sized) { sized = k; if (up) pi.size(term.cols, term.rows); } }
+  new ResizeObserver(() => { clearTimeout(refit.t); refit.t = setTimeout(refit, 120); }).observe($('term'));
+
+  window.got = (b64) => {
+    const b = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); term.write(b);
+    tail = (tail + new TextDecoder().decode(b).replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07/g, '')).slice(-300);
+    const ask = /pass(word|phrase)[^\r\n]*:\s*$/i.test(tail); secret(ask);
+    if (ask && !inside) $('state').textContent = 'Log in to the Pi';
+    else if (!inside && /[$#] $/.test(tail)) { inside = true; $('state').textContent = 'Connected'; draw(); }
+  };
+  window.ended = (why) => { up = false; inside = false; secret(false); $('state').textContent = 'Not connected'; if (why) term.write('\r\n' + why + '\r\n'); draw(); };
+  fit.fit(); draw(); begin();
+})();
+</script>
+</body>
+</html>

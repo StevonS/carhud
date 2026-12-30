@@ -63,8 +63,11 @@ public class MapsListener extends NotificationListenerService {
     @Override public void onNotificationRemoved(StatusBarNotification s) { if (MAPS.equals(s.getPackageName())) { final String k = s.getKey(); ui.post(new Runnable() { @Override public void run() { if (k.equals(key)) stop(); } }); } }
 
     private void stop() { turn = null; ui.removeCallbacks(again); if (last != null) { last = null; key = null; send(null); } }
+    /** only the newest counts: on a bad line the older ones would hold up the rest */
+    private final java.util.concurrent.atomic.AtomicInteger newest = new java.util.concurrent.atomic.AtomicInteger();
     private void send(final String j) {
-        Hud.get(this).run(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { String r = c.maps(o, j); int i = r.indexOf("\"says\":\""); read = j == null ? "" : i < 0 ? "sent" : r.substring(i + 8, r.lastIndexOf('"')); } }, new Hud.Done() { @Override public void done(boolean ok) { if (!ok && j != null) read = "not sent: the HUD can't be reached"; } });
+        final int mine = newest.incrementAndGet();
+        Hud.get(this).run(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { if (mine != newest.get()) return; String r = c.maps(o, j); int i = r.indexOf("\"says\":\""); read = j == null ? "" : i < 0 ? "sent" : r.substring(i + 8, r.lastIndexOf('"')); } }, new Hud.Done() { @Override public void done(boolean ok) { if (!ok && j != null) read = "not sent: the HUD can't be reached"; } });
     }
 
     private String json(Notification n) {

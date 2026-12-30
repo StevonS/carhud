@@ -83,6 +83,7 @@ public class MainActivity extends Activity {
         else if ("getApp".equals(what)) open(new Intent(Intent.ACTION_VIEW, Uri.parse(hud().updater.apk())));
         else if ("updates".equals(what)) updates = value.length() > 0;
         else if ("live".equals(what)) startActivity(new Intent(this, LiveActivity.class));
+        else if ("debug".equals(what)) startActivity(new Intent(this, DebugActivity.class));
         else if ("garage".equals(what)) startActivity(new Intent(this, GarageActivity.class));
         else if ("trips".equals(what)) startActivity(new Intent(this, TripsActivity.class));
         else if ("bt".equals(what)) { if (hud().bluetooth.allowed()) open(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); else requestPermissions(new String[] { "android.permission.BLUETOOTH_CONNECT" }, 2); }

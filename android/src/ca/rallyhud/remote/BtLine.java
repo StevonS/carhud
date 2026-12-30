@@ -90,7 +90,12 @@ final class BtLine {
         final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
         Thread t = new Thread("connect timeout") { @Override public void run() { try { if (!done.await(15, java.util.concurrent.TimeUnit.SECONDS)) s.close(); } catch (InterruptedException e) { /* never */ } catch (IOException e) { /* closed */ } } };
         t.setDaemon(true); t.start();
-        try { s.connect(); } finally { done.countDown(); }
+        // on its own, because closing doesn't always end it: then this one is left behind and the next try goes ahead
+        final Object[] how = new Object[1]; final java.util.concurrent.CountDownLatch over = new java.util.concurrent.CountDownLatch(1);
+        Thread k = new Thread("connect") { @Override public void run() { try { s.connect(); how[0] = ""; } catch (IOException e) { how[0] = e; } catch (RuntimeException e) { how[0] = new IOException(String.valueOf(e.getMessage())); } finally { done.countDown(); over.countDown(); } } };
+        k.setDaemon(true); k.start();
+        try { if (!over.await(20, java.util.concurrent.TimeUnit.SECONDS)) throw new IOException("Android's Bluetooth doesn't answer"); } catch (InterruptedException e) { throw new IOException("interrupted"); }
+        if (how[0] instanceof IOException) throw (IOException) how[0];
     }
     /** straight to the channel, without the lookup that sometimes gets stuck; not an official call, so the ordinary one is the fallback */
     private static BluetoothSocket byNumber(BluetoothDevice d) throws IOException {

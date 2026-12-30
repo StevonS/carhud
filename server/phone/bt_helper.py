@@ -371,7 +371,7 @@ class AppLine(dbus.service.Object):
                 n = int(time.monotonic() - link[0].since)
                 log('info', '%s: app disconnected after %s: %s' % (name, '%d s' % n if n < 120 else '%d min' % (n // 60), link[0].why or 'closed'))
                 GLib.idle_add(self.owner.emit)
-        link[0] = self.links[device] = bt_link.Link(fd.take(), PORT, closed)
+        link[0] = self.links[device] = bt_link.Link(fd.take(), PORT, closed, lambda t: log('info', '%s: %s' % (name, t)))
         gone, self.owner.app_gone, self.owner.rescues = self.owner.app_gone, None, 0
         log('info', '%s: app connected over Bluetooth%s' % (name, ' (it was away for %d s)' % (time.monotonic() - gone) if gone else ''))
         self.owner.hush()

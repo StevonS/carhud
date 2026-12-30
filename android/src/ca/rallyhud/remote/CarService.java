@@ -68,7 +68,7 @@ public class CarService extends MediaBrowserService {
             for (int i = 0; i < HudClient.PAGES.length; i++)
                 l.add(item(HudClient.PAGES[i], HudClient.NAMES[i], HudClient.PAGES[i].equals(c.page) ? "On the HUD" : null, icon(HudClient.PAGES[i]), MediaItem.FLAG_PLAYABLE));
         } else if (TAB_LIVE.equals(parent)) {
-            live(l); ui.removeCallbacks(again); ui.postDelayed(again, hud.live == null ? 1000 : 2000);
+            live(l); seen = SystemClock.elapsedRealtime(); ui.removeCallbacks(again); ui.postDelayed(again, hud.live == null ? 1000 : 2000);
         } else if (TAB_CAR.equals(parent) || parent.startsWith(CAR)) {
             car(l, TAB_CAR.equals(parent) ? null : parent.substring(CAR.length()));
         } else if (parent.startsWith(ONE)) {
@@ -83,7 +83,11 @@ public class CarService extends MediaBrowserService {
     /* The car right now, as rows: the first is the most important tip, then the readings, always in the same order so
      * nothing jumps about. Android Auto asks for the list again after notifyChildrenChanged, but only while it's on the
      * screen; so the asking stops by itself when you go to another tab. Rows open an explanation instead of "playing". */
-    private final Runnable again = new Runnable() { @Override public void run() { hud.live(new Runnable() { @Override public void run() { notifyChildrenChanged(TAB_LIVE); } }); } };
+    private long seen;
+    private final Runnable again = new Runnable() { @Override public void run() {
+        // Android Auto now and then skips a reload, and that must not be the end of it: ask again until it has been gone for 10 minutes
+        long away = SystemClock.elapsedRealtime() - seen; ui.removeCallbacks(this); if (away < 600000) ui.postDelayed(this, away < 60000 ? 5000 : 20000);
+        hud.live(new Runnable() { @Override public void run() { notifyChildrenChanged(TAB_LIVE); } }); } };
     private void live(List<MediaItem> l) {
         JSONObject j = hud.live; JSONArray tips = j == null ? null : j.optJSONArray("tips"), items = j == null ? null : j.optJSONArray("items");
         if (tips == null || tips.length() == 0) { l.add(row("tip", hud.liveOld ? "The HUD needs an update" : "Looking for the HUD", hud.liveOld ? "Run carhud update on the Pi" : "Live readings come back by themselves", "off")); return; }
@@ -126,7 +130,7 @@ public class CarService extends MediaBrowserService {
 
     /* ---------- doing it ---------- */
     private void choose(final String id) {
-        hud.run(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException {
+        hud.tap(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException {
             if (id.startsWith(SWITCH)) c.setHud(o, id.substring(SWITCH.length()));
             else if (VOICE.equals(id)) c.setVoice(o, !c.voice);
             else if (HEAR.equals(id)) c.hearVoice(o);

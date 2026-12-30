@@ -63,14 +63,14 @@ public class HudClient {
     public void hearVoice(Opener o) throws IOException { call(o, "POST", "/api/rally/say", "{}"); }
 
     /** a position; the answer may ask for the roads around it: {"url":..., "data":...} */
-    public String gps(Opener o, String json) throws IOException { return call(o, "POST", "/api/phone/gps", json); }
+    public String gps(Opener o, String json) throws IOException { Tunnel t = line(); return t != null ? t.call("POST", "/api/phone/gps", json, 4000) : wifi(o, "POST", "/api/phone/gps", json); }
     public void roads(Opener o, String json) throws IOException { call(o, "POST", "/api/phone/roads", json); }
 
     /** Google Maps' notification, already as JSON; null = it stopped navigating */
     /** the trip so far or the last one, with its grades, as JSON */
     public String trip(Opener o) throws IOException { return call(o, "GET", "/api/trips/report", null); }
     /** the car right now: readings and tips, as JSON */
-    public String live(Opener o) throws IOException { Tunnel t = line(); return t != null ? t.call("GET", "/api/live", null, 3000) : wifi(o, "GET", "/api/live", null); }
+    public String live(Opener o) throws IOException { Tunnel t = line(); return t != null ? t.call("GET", "/api/live", null, 6000) : wifi(o, "GET", "/api/live", null); }
     /** what the Drive screen shows, as JSON */
     public String drive(Opener o) throws IOException { Tunnel t = line(); return t != null ? t.call("GET", "/api/drive", null, 3000) : wifi(o, "GET", "/api/drive", null); }
     /** how an update is getting on, or (with a body) starts one */
@@ -115,10 +115,23 @@ public class HudClient {
         Tunnel t = line();
         return t != null ? t.call(method, path, body, body != null && body.length() > 100000 ? 90000 : 8000) : wifi(o, method, path, body);
     }
-    private synchronized String wifi(Opener o, String method, String path, String body) throws IOException {
+    /* With wireless Android Auto the phone is on the car's own Wi-Fi, where there's no Pi. Finding that out takes seconds, and
+     * everyone who asks meanwhile would queue up behind it, also after Bluetooth is back. So: not again for a while */
+    private volatile long nowhere;
+    public void wifiAgain() { nowhere = 0; }
+    private String wifi(Opener o, String method, String path, String body) throws IOException {
+        if (nowhere != 0 && System.nanoTime() - nowhere < 15000000000L) throw new IOException("the HUD isn't on this Wi-Fi");
+        synchronized (this) {
+            Tunnel t = line(); if (t != null) return t.call(method, path, body, 8000);
+            if (nowhere != 0 && System.nanoTime() - nowhere < 15000000000L) throw new IOException("the HUD isn't on this Wi-Fi");
+            return search(o, method, path, body);
+        }
+    }
+    private String search(Opener o, String method, String path, String body) throws IOException {
         IOException last = null;
         if (good != null) try { return one(o, good, method, path, body); } catch (IOException e) { last = e; good = null; }
         for (String h : hosts) try { String r = one(o, h, method, path, body); good = h; return r; } catch (IOException e) { last = e; }
+        if (last == null || !String.valueOf(last.getMessage()).startsWith("the HUD answered")) nowhere = System.nanoTime();
         throw last == null ? new IOException("no address") : last;
     }
     private String one(Opener o, String host, String method, String path, String body) throws IOException {

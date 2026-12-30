@@ -1,5 +1,12 @@
 # Changelog
 
+## RallyHUD 1.22.0, app 8.3
+- **Fixed: Bluetooth "connected", but no location and no page changes.** The Pi 3's own Bluetooth line now and then loses a few bytes. After that the Pi waited for data that never came, for the rest of the drive, while both sides thought they were connected. Now both notice within seconds and carry on, on the same connection.
+- The app also ends a connection on which the HUD answers nothing for 40 seconds, and a Bluetooth call that Android never finishes no longer stops it from trying again.
+- Android Auto: page buttons no longer wait behind directions that are stuck, and the Live page keeps refreshing (it stopped when something else asked for the readings at the same moment).
+- With wireless Android Auto the app no longer spends seconds looking for the Pi on the car's own Wi-Fi.
+- **Debug page**: a terminal on the Pi over Bluetooth, with buttons for the usual `carhud` commands. It's an ssh login, so it asks for the Pi's password (`PHONE_SHELL=0` turns it off).
+
 ## RallyHUD 1.21.0
 - **Short calls** for the co-driver (Routes and settings, Co-driver, "Each call says"): only the next bend and any caution, about 4 seconds before it, without the joined bends and the distance after. A bend that needs real braking still comes sooner.
 
