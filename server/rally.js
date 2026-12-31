@@ -9,6 +9,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { Warnings } = require('./warnings');
 const { EventEmitter } = require('events');
 const { Pacenotes } = require('../web/js/pacenotes.js');
 const { Caller } = require('../web/js/caller.js');
@@ -43,8 +44,10 @@ class Rally extends EventEmitter {
             { key: 'redline', label: 'Redline', type: 'number', unit: 'rpm', steps: [5500, 5800, 6000, 6200, 6500, 6800, 7000, 7500, 8000] },
             { key: 'coolantMax', label: 'Coolant warning', type: 'number', unit: '°C', steps: [100, 104, 108, 112, 116, 120] },
             { key: 'oilMax', label: 'Oil warning', type: 'number', unit: '°C', steps: [115, 120, 125, 130, 135, 140, 145] },
+            { key: 'boostMax', label: 'Boost warning', type: 'number', unit: 'bar', steps: [0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.8] },
         ];
-        this.set = { page: 'codriver', voice: true, voiceId: 'ross', voiceVolume: 100, timing: 'normal', calls: 'full', gearbox: 'cvt', speedTrim: 0, redline: 6000, coolantMax: 112, oilMax: 135 };
+        this.set = { page: 'codriver', voice: true, voiceId: 'ross', voiceVolume: 100, timing: 'normal', calls: 'full', gearbox: 'cvt', speedTrim: 0, redline: 6000, coolantMax: 112, oilMax: 135, boostMax: 1.2 };
+        this.warnings = new Warnings(); this.warn = null; this.extra = {};       // extra: the car's other readings (main.js)
         try { const s = JSON.parse(fs.readFileSync(this.file, 'utf8')); Object.keys(this.set).forEach((k) => { if (this._valid(k, s[k])) this.set[k] = s[k]; }); } catch (e) { /* first run */ }
         this.settings = { schema: this.schema, values: this.set };
         this.state = 'stopped'; this.status = '';
@@ -267,7 +270,8 @@ class Rally extends EventEmitter {
         if (this.n % (this.quiet ? 8 : 2)) return;       // quiet: the other HUD is on, and this only feeds the phone
         if (at !== null && road && (!this.sent || this.sent.id !== road.id || at > this.sent.to - 900 && this.sent.to < road.line.length - 1 || at < this.sent.from)) this._sendRoad(at);
         else if (at === null && this.sent) { this.sent = null; this.emit('road', { t: 'road', road: null }); }
-        const f = this.frame(at);
+        this.warn = this.warnings.tick(process.uptime(), v, this.mode === 'demo' ? {} : this.extra, this.set);
+        const f = this.frame(at); f.warn = this.warn;
         if (this.mode !== 'demo') { f.here = this._streets(now, v.speed); if (this.road && this.road.street) f.street = this.road.street; }
         this.emit('frame', f);
     }

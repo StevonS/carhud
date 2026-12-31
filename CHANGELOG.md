@@ -1,5 +1,10 @@
 # Changelog
 
+## RallyHUD 1.24.0
+- **Engine warnings on every page of both HUDs** (`server/warnings.js`), the most urgent one at a time. Red along the bottom: do something now. Yellow in the corner: about to go wrong, or worth knowing. Blue in the corner (rally HUD): still warming up.
+- Cold oil: yellow from 3,000 rpm, red from 3,500 or on boost, until the oil is at 75 °C. The lights along the top fill up towards 3,500 instead of the redline until then. If the car doesn't tell its oil temperature, the coolant's counts, plus 5 minutes.
+- Also: hot coolant and oil (yellow before red), too much boost (new setting "Boost warning", 1.2 bar), running lean on boost, high boost at low revs, battery voltage, check engine light, hot intake air, fuel correction, and letting hot oil cool down before parking.
+
 ## RallyHUD 1.23.0, app 8.4
 - **The car no longer jumps or turns by itself on the map.** Between two GPS positions it drives on at the car's own speed along its road, and each position only corrects that a little. One that the car can't have reached, or a heading it can't have turned to, is left out unless the next ones agree. Positions that waited on a bad Bluetooth line count for when they were measured, not for when they arrived.
 - The HUD stays on the road you're on until the positions leave no other explanation. It used to pick the road again every second, so one bad position could put you on a side street, with its bends.

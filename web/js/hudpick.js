@@ -25,7 +25,7 @@
       this.canvas.width = 800; this.canvas.height = 480;              // also wipes what the other one drew
       if (hud === 'eva') this.views.eva.dirty = true;
     }
-    message(m) { if (m.t === 'hud') return this.pick(m.hud); if (m.t === 'nav') this.nav = m; if (m.t === 'scene') this.eva(); Object.values(this.views).forEach((x) => x && x.message(m)); }
+    message(m) { if (m.t === 'hud') return this.pick(m.hud); if (m.t === 'nav') this.nav = m; if (m.t === 'warn' && !this.views.eva) return; if (m.t === 'scene') this.eva(); Object.values(this.views).forEach((x) => x && x.message(m)); }
     binary(b) { this.eva().binary(b); }
     screenshot() { const c = document.createElement('canvas'); c.width = 800; c.height = 480; const g = c.getContext('2d'); g.fillRect(0, 0, 800, 480); g.drawImage(this.canvas, 0, 0); return c.toDataURL('image/png'); }
   }

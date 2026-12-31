@@ -45,6 +45,7 @@
 
     message(m) {
       if (m.t === 'nav') return this.setNav(m);
+      if (m.t === 'warn') { if (JSON.stringify(m.warn) !== JSON.stringify(this.warn)) { this.warn = m.warn; this.dirty = true; } return; }
       if (m.t !== 'scene') return;
       this.scene = m.layers;
       const keys = new Set(this.scene.map((l) => l.key));
@@ -151,6 +152,7 @@
         });
         if (this.opts.target === 'hud' && this.opts.bmw) this._bmwSpeed();
         if (this.opts.target === 'hud' && this.nav && this.nav.active && this.nav.show && window.NavIcon) this._navTurn();
+        if (this.opts.target === 'hud' && this.warn) this._warning(this.warn);
         if (this.opts.outlines) {
           ctx.font = '11px monospace';
           ls.forEach((l) => {
@@ -183,6 +185,14 @@
       ctx.fillRect(137, 320, 57, 62);
       ctx.fillStyle = '#000'; ctx.textAlign = 'center'; ctx.font = '700 22px sans-serif'; ctx.fillText('40', 165, 349);
       ctx.restore();
+    }
+
+    /** what the engine needs, over everything: the same warnings as on the rally HUD (server/warnings.js) */
+    _warning(w) {
+      const ctx = this.ctx, act = w.level === 'act', s = w.title + ': ' + w.text; ctx.save();
+      ctx.fillStyle = act ? '#ff2a1a' : '#000'; ctx.fillRect(0, 436, 800, 44); if (!act) { ctx.strokeStyle = '#ff8a2a'; ctx.lineWidth = 3; ctx.strokeRect(1.5, 437.5, 797, 41); }
+      ctx.fillStyle = act ? '#000' : '#ff8a2a'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; let z = 34; do { ctx.font = '700 ' + z + 'px "Barlow Condensed", "Arial Narrow", sans-serif'; z -= 2; } while (ctx.measureText(s).width > 770 && z > 16);
+      ctx.fillText(s, 400, 470); ctx.restore();
     }
 
     _navTurn() {

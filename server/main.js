@@ -158,6 +158,7 @@ setInterval(() => {
     const now = Date.now(), car = obd.state === 'live', o = {}; if (car) Object.keys(obd.values).forEach((k) => { if (now - (obd.stamps[k] || 0) < 20000) o[k] = obd.values[k]; });
     const speed = car && typeof obdHud.speed === 'number' ? obdHud.speed : phone.gpsFresh() ? phone.gps.speed : null;
     live.tick(process.uptime(), car, o, car ? obdHud : {}, typeof speed === 'number' ? speed * (1 + rally.set.speedTrim / 100) : null);
+    rally.extra = car && state.source === 'obd' ? { mil: o.mil, volts: live.v.volts, trim: live.v.trim, lambda: o.lambda, lambda34: o.lambda34, ambient: o.ambient } : {};
 }, 1000);
 function liveNow() {
     if (trips && process.uptime() - advice.at > 300) advice = { at: process.uptime(), items: trips.care().items };
@@ -191,7 +192,10 @@ rally.on('state', () => broadcastState());
 /* the panels get the settings of the HUD that's on; the phone page always the co-driver's */
 rally.on('settings', (s) => broadcast(Object.assign({ t: 'settings' }, s), (c) => shown === 'rally' || !c.wantsData));
 const settingsMsg = (c) => Object.assign({ t: 'settings' }, shown === 'eva' && c.wantsData && evahud.settings || rally.settings);
-rally.on('frame', (m) => { if (shown === 'rally') toDisplays(m); });
+rally.on('frame', (m) => { if (shown === 'rally') toDisplays(m); else warnEva(m.warn); });
+/* the Evangelion HUD draws itself; the engine's warnings go on top of it (web/js/evaview.js) */
+let warnKey = '', warnAt = 0;
+function warnEva(w) { const key = JSON.stringify(w && w.level !== 'cold' ? w : null); if (key === warnKey && Date.now() - warnAt < 3000) return; warnKey = key; warnAt = Date.now(); toDisplays({ t: 'warn', warn: JSON.parse(key) }); }
 evahud.on('log', log);
 evahud.on('state', () => broadcastState());
 evahud.on('settings', () => { if (shown === 'eva') dataClients.forEach((c) => c.wantsData && c.send(settingsMsg(c))); });

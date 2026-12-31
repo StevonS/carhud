@@ -69,4 +69,4 @@ class Live {
         return { car: this.car, speed: this.speed === null ? null : Math.round(this.speed), items, tips: tips.slice(0, 3), trip: trip || null };
     }
 }
-module.exports = { Live };
+module.exports = { Live, OIL_WARM, OIL_HARD, REVS_COLD, BOOST_COLD };

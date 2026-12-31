@@ -46,7 +46,7 @@
       if (s.report) { this.report(s.report); return; }
       this[this.page](s, next, dist, care);
       if (this.page !== 'map') this.ribbon(s);
-      if (s.about) this.text(s.about, 34, 458, 26, D, 'left', 600);
+      if (s.about && !s.warn) this.text(s.about, 34, 458, 26, D, 'left', 600);
       this.alerts(s, next, care);
     }
 
@@ -62,7 +62,8 @@
 
     /* ---------- on every page ---------- */
     shift(s) {
-      const g = this.g, from = s.redline * 0.72, n = 12, lit = Math.floor((s.rpm - from) / (s.redline * 0.95 - from) * n) + 1;
+      // with cold oil the lights fill up towards the cold limit instead of the redline
+      const g = this.g, top = s.warn && s.warn.limit ? s.warn.limit : s.redline * 0.95, from = top * 0.76, n = 12, lit = Math.floor((s.rpm - from) / (top - from) * n) + 1;
       if (s.rpm < from) return;
       const all = lit > n && Math.floor(performance.now() / 80) % 2;
       for (let i = 0; i < n; i++) if (i < lit && !(lit > n && all)) { g.fillStyle = i < 6 ? B : i < 10 ? Y : R; g.fillRect(24 + i * 63.5, 10, 54, 12); }
@@ -80,16 +81,24 @@
         this.g.strokeStyle = F; this.g.lineWidth = 3; this.g.strokeRect(34, 312, 76, 94);
         this.text(gear, 72, 386, 82, Y, 'center');
       }
-      this.text((s.rpm / 1000).toFixed(1), 236, 362, 54, W, 'right');
+      const lim = s.warn && s.warn.limit; this.text((s.rpm / 1000).toFixed(1), 236, 362, 54, lim && s.rpm >= lim ? R : lim && s.rpm >= lim - 500 ? Y : W, 'right');
       this.text('× 1000 rpm', 236, 394, 24, D, 'right', 600);
     }
+    /** in order: a bend that comes too fast, then what the engine needs (server/warnings.js) */
     alerts(s, next, care) {
-      const g = this.g;
-      const msg = s.coolant >= s.coolantMax ? 'Coolant ' + Math.round(s.coolant) + '°, ease off' : s.oil >= s.oilMax ? 'Oil ' + Math.round(s.oil) + '°, ease off' : care === 3 ? 'Too fast for the ' + (next.round ? 'roundabout' : next.junction ? 'junction' : 'bend') + ', slow down' : '';
-      if (!msg) return;
-      g.fillStyle = R; g.fillRect(0, 432, 800, 48);
-      this.text(msg, 400, 468, 38, '#000', 'center');
+      const g = this.g, w = s.warn, y = 432;
+      if (care === 3) { this.bar('Too fast for the ' + (next.round ? 'roundabout' : next.junction ? 'junction' : 'bend') + ', slow down', R); return; }
+      if (!w) return;
+      if (w.level === 'act') { this.bar(w.title + ': ' + w.text, R); return; }
+      // the rest goes in the corner under the revs, where no page has anything
+      const c = w.level === 'cold' ? B : Y;
+      if (w.level === 'cold') { this.fit(w.title, 60, y + 1, 30, 200, c); this.text(w.text, 60, y + 27, 24, D, 'left', 600); this.drop(30, y - 22, c); return; }
+      g.fillStyle = c; g.fillRect(24, y - 30, 252, 72); this.fit(w.title, 36, y, 32, 230, '#000'); this.fit(w.text, 36, y + 29, 26, 230, '#000');
     }
+    /** along the bottom, over everything */
+    bar(msg, color) { const g = this.g; g.fillStyle = color; g.fillRect(0, 432, 800, 48); this.fit(msg, 400, 468, 38, 780, '#000', 'center'); }
+    /** a thermometer */
+    drop(x, y, c) { const g = this.g; g.strokeStyle = g.fillStyle = c; g.lineCap = 'round'; g.lineWidth = 7; g.beginPath(); g.moveTo(x + 6, y + 4); g.lineTo(x + 6, y + 32); g.stroke(); g.beginPath(); g.arc(x + 6, y + 38, 10, 0, TAU); g.fill(); }
 
     /** the next turn along the bottom of every other page: quiet when it's far off, bright when it's close */
     ribbon(s) {
