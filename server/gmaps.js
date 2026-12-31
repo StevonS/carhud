@@ -96,7 +96,7 @@ class GoogleMaps {
     hint() {
         const n = this.now; if (!n || n.dist === null) return null;
         const m = n.step ? n.step.modifier : '';
-        return { dist: Math.max(0, n.dist - n.driven), dir: /left/.test(m) ? -1 : /right/.test(m) ? 1 : 0, name: n.name, round: !!n.step && n.step.type === 'roundabout' };
+        return { dist: Math.max(0, n.dist - n.driven), dir: /left/.test(m) ? -1 : /right/.test(m) ? 1 : 0, name: n.name, round: !!n.step && n.step.type === 'roundabout', exit: n.step && n.step.exit };
     }
 }
 module.exports = { GoogleMaps, parse };

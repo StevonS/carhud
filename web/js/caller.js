@@ -19,16 +19,18 @@
   class Caller {
     constructor() { this.done = []; }
     reset() { this.done = []; }
-    _seen(n, now) { return this.done.find((d) => now - d.t < 120 && d.dir === n.dir && Math.hypot(d.x - n.x, d.y - n.y) < 35); }
+    _seen(n, now) { return this.done.find((d) => now - d.t < 120 && !d.round === !n.round && (n.round ? Math.hypot(d.x - n.x, d.y - n.y) < 70 : d.dir === n.dir && Math.hypot(d.x - n.x, d.y - n.y) < 35)); }
 
     update(s, now) {
       if (now === undefined) now = Date.now() / 1000;
       this.done = this.done.filter((d) => now - d.t < 120);
       if (!(s.speed > 12)) return null;
+      if (s.notes.some((n) => n.round && s.at > n.at - 3 && s.at < n.end)) return null;      // on the roundabout: what comes after it can wait until we're off it
       const i = s.notes.findIndex((n) => n.at > s.at);
       if (i < 0) return null;
       const n = s.notes[i], dist = n.at - s.at, v = s.speed / 3.6, care = P.caution(n, dist, s.speed), old = this._seen(n, now);
       if (old) {                                               // already called: only speak again if it has become urgent
+        if (n.round) return null;                              // a roundabout gets one call, whatever happens
         if (care === 3 && !old.urgent) { old.urgent = true; return ['triple caution', P.speech(n)]; }
         return null;
       }
@@ -38,9 +40,9 @@
       if (care) say.push(['', 'caution', 'double caution', 'triple caution'][care]);
       let k = i, last = n;
       say.push(P.speech(n));
-      const mark = (m) => this.done.push({ x: m.x, y: m.y, dir: m.dir, t: now, urgent: m === n && care === 3 });
+      const mark = (m) => this.done.push({ x: m.x, y: m.y, dir: m.dir, round: !!m.round, t: now, urgent: m === n && care === 3 });
       mark(n);
-      if (s.short) return say;                                 // the next bend gets its own call
+      if (n.round || s.short) return say;                                 // the next bend gets its own call
       while (last.gap !== null && last.gap < 45 && s.notes[k + 1] && k - i < 2 && !s.notes[k + 1].junction) { k++; last = s.notes[k]; say.push('into ' + P.speech(last)); mark(last); }
       const run = last.gap === null ? null : last.gap;
       if (run !== null && run > 520) say.push('then flat');

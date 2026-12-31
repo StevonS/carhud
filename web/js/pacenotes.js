@@ -1,7 +1,9 @@
 /* pacenotes.js: turns the shape of a road into rally co-driver notes.
  *   Pacenotes.fromLonLat([[lon, lat], ...])            -> [[x, y], ...] in metres
  *   Pacenotes.read(points, junctions)                  -> [{at, end, dir, grade, ...}, ...]
- *     junctions: [{at, dir, name}] from the route's turn steps, at = metres along the road
+ *     junctions: [{at, dir, name}] from the route's turn steps, at = metres along the road. A roundabout is one of
+ *     them, with round, end and exit (null: not known): its way in, circle and way out are no bends of their own.
+ *     silent: no notes there at all
  *   Pacenotes.caution(note, metresToIt, speedKmh)      -> 0..3
  *   Pacenotes.label(note) / Pacenotes.speech(note)     -> words for the screen / for the voice (these exact
  *     phrases are recorded in sounds/voices, see tools/render_voices.py)
@@ -52,7 +54,8 @@
       if (cur && cur.dir === dir && i - cur.b <= 4) cur.b = i; else { cur = { dir, a: i, b: i }; runs.push(cur); }
     });
 
-    const js = (junctions || []).map((j) => ({ at: j.at, end: j.at + 10, dir: j.dir, junction: true, name: j.name || '', grade: 0, radius: 10, mods: [] }));
+    const js = (junctions || []).filter((j) => !j.silent).map((j) => Object.assign({ at: j.at, end: j.round ? Math.max(j.end || 0, j.at + 10) : j.at + 10, dir: j.dir, junction: true, name: j.name || '', grade: 0, radius: j.round ? 14 : 10, mods: [] }, j.round ? { round: true, exit: j.exit || null } : null));
+    const none = (junctions || []).filter((j) => j.silent), inRound = (x) => js.some((j) => j.round && (x.at > j.at - 35 && x.at < j.end + 30 || x.at < j.end && x.end > j.at));
     const notes = runs.map((r) => {
       let turn = 0;
       for (let i = r.a; i <= r.b; i++) turn += k[i] * STEP;
@@ -67,7 +70,7 @@
       else if (length > 60 && first > last * 1.6) mods.push('opens');
       else if (deg > 75 && length > 110) mods.push('long');
       return { at: r.a * STEP, end: r.b * STEP, dir: r.dir, deg, radius, grade: gradeOf(radius), hairpin: deg > 140 && radius < 32, mods };
-    }).filter((x) => x.deg >= 11 && x.grade && !js.some((j) => j.at > x.at - 25 && j.at < x.end + 25));
+    }).filter((x) => x.deg >= 11 && x.grade && !js.some((j) => !j.round && j.at > x.at - 25 && j.at < x.end + 25) && !inRound(x) && !none.some((j) => x.end > j.at && x.at < j.end));
 
     const all = notes.concat(js).sort((a, b) => a.at - b.at);
     all.forEach((x, i) => { const m = at(Math.round((x.junction ? x.at : (x.at + x.end) / 2) / STEP)); x.x = m[0]; x.y = m[1]; x.gap = i + 1 < all.length ? Math.max(0, all[i + 1].at - x.end) : null; });
@@ -89,12 +92,15 @@
   }
 
   const side = (n) => (n.dir > 0 ? 'right' : 'left');
+  const ORD = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth'], NTH = ['', '1st', '2nd', '3rd', '4th', '5th', '6th'];
   function label(n) {
+    if (n.round) return { big: '', line: 'Roundabout', sub: NTH[n.exit] ? NTH[n.exit] + ' exit' : 'ahead' };
     if (n.junction) return { big: '', line: n.dir ? 'Junction ' + side(n) : 'Junction', sub: n.dir ? n.name : 'ahead' };
     if (n.hairpin) return { big: '', line: 'Hairpin ' + side(n), sub: n.mods.join(', ') };
     return { big: String(n.grade), line: side(n)[0].toUpperCase() + side(n).slice(1), sub: n.mods.join(', ') };
   }
   function speech(n) {
+    if (n.round) return ORD[n.exit] ? 'roundabout, ' + ORD[n.exit] + ' exit' : 'roundabout ahead';
     const s = n.junction ? (n.dir ? 'junction, turn ' + side(n) : 'junction ahead')
       : n.hairpin ? 'hairpin ' + side(n) : WORDS[n.grade] + ' ' + side(n);
     return s + (n.mods.length ? ', ' + n.mods[0] : '');

@@ -85,7 +85,7 @@
     }
     alerts(s, next, care) {
       const g = this.g;
-      const msg = s.coolant >= s.coolantMax ? 'Coolant ' + Math.round(s.coolant) + '°, ease off' : s.oil >= s.oilMax ? 'Oil ' + Math.round(s.oil) + '°, ease off' : care === 3 ? 'Too fast for the ' + (next.junction ? 'junction' : 'bend') + ', slow down' : '';
+      const msg = s.coolant >= s.coolantMax ? 'Coolant ' + Math.round(s.coolant) + '°, ease off' : s.oil >= s.oilMax ? 'Oil ' + Math.round(s.oil) + '°, ease off' : care === 3 ? 'Too fast for the ' + (next.round ? 'roundabout' : next.junction ? 'junction' : 'bend') + ', slow down' : '';
       if (!msg) return;
       g.fillStyle = R; g.fillRect(0, 432, 800, 48);
       this.text(msg, 400, 468, 38, '#000', 'center');
@@ -106,7 +106,7 @@
     map(s) {
       const g = this.g, cx = 545, cy = 360, scale = clamp(0.95 - s.speed / 260, 0.55, 0.95), road = s.road;
       if (!road || s.at === null) { this.streets(s, cx, cy, scale); if (s.google) this.strip(s); return; }
-      const [x, y, h] = road.line.pose(s.at - road.from), car = { x, y, h }, sin = Math.sin(car.h), cos = Math.cos(car.h);
+      const car = this.ease(road.line.pose(s.at - road.from), road.routed ? 'route' : 'free'), sin = Math.sin(car.h), cos = Math.cos(car.h);
       const to = (p) => { const dx = p[0] - car.x, dy = p[1] - car.y; return [cx + (dx * cos - dy * sin) * scale, cy - (dx * sin + dy * cos) * scale]; };
       const line = (pts, w, color) => { g.strokeStyle = color; g.lineWidth = w; g.lineCap = g.lineJoin = 'round'; g.beginPath(); pts.forEach((p, i) => { const q = to(p); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.stroke(); };
       g.save(); g.beginPath(); g.rect(285, 30, 515, 400); g.clip();
@@ -120,10 +120,23 @@
       if (!road.routed && !s.google) { this.fit(s.offRoute ? 'Off the route' : s.street || '', 785, 420, 36, 480, D, 'right'); return; }
       this.strip(s);
     }
+    /** the way the map looks turns and moves gently, also when the car turns out to be on another road */
+    ease([x, y, h], where) {
+        const now = performance.now(), e = this.eye, dt = e ? (now - e.t) / 1000 : 9; let ox = 0, oy = 0, oh = 0;
+        if (e && e.where === where && dt < 0.5) {
+            // what's left of the last correction, plus a new one if this is further than the car can have driven
+            const k = Math.exp(-dt / 0.35), jump = Math.hypot(x - e.px, y - e.py), turn = Math.atan2(Math.sin(h - e.ph), Math.cos(h - e.ph));
+            ox = e.ox * k; oy = e.oy * k; oh = e.oh * k;
+            if (jump > 4 + 90 * dt) { ox += e.px - x; oy += e.py - y; if (Math.hypot(ox, oy) > 60) ox = oy = 0; }
+            if (Math.abs(turn) > 0.25) oh -= turn;
+        }
+        this.eye = { x, y, h, px: x, py: y, ph: h, ox, oy, oh, where, t: now };
+        return { x: x + ox, y: y + oy, h: h + Math.atan2(Math.sin(oh), Math.cos(oh)) };
+    }
     /** no road to follow (yet): where the car is among the streets, always. North is up until it has driven a little */
     streets(s, cx, cy, scale) {
       const g = this.g, p = s.here, A = this.around; if (!p) { this.lost(s); return; }
-      const h = p.h || 0, sin = Math.sin(h), cos = Math.cos(h), to = (q) => { const dx = q[0] - p.x, dy = q[1] - p.y; return [cx + (dx * cos - dy * sin) * scale, cy - (dx * sin + dy * cos) * scale]; };
+      const c0 = this.ease([p.x, p.y, p.h || 0], 'streets' + (this.around ? this.around.zero : '')), h = c0.h, sin = Math.sin(h), cos = Math.cos(h), to = (q) => { const dx = q[0] - c0.x, dy = q[1] - c0.y; return [cx + (dx * cos - dy * sin) * scale, cy - (dx * sin + dy * cos) * scale]; };
       const line = (pts, w, color) => { g.strokeStyle = color; g.lineWidth = w; g.lineCap = g.lineJoin = 'round'; g.beginPath(); pts.forEach((q, i) => { const a = to(q); i ? g.lineTo(a[0], a[1]) : g.moveTo(a[0], a[1]); }); g.stroke(); };
       // where we've been: all there is to see until the streets are here
       const zero = A ? String(A.zero) : ''; if (this.trailOf !== zero) { this.trail = []; this.trailOf = zero; }
@@ -171,7 +184,7 @@
       } else {
         const l = P.label(next), c = care === 3 ? R : care ? Y : W;
         const deg = next.junction ? 90 * Math.abs(next.dir) : next.hairpin ? 180 : ANGLE[next.grade];
-        this.bend(370, 150, 190, deg * next.dir, c);
+        if (next.round) this.round(275, 55, 190, next, c); else this.bend(370, 150, 190, deg * next.dir, c);
         if (l.big) { this.text(l.big, 480, 216, 220, c); this.fit(l.line, 590, 142, 72, 195, W); this.fit(l.sub, 590, 190, 42, 195, Y); }
         else { this.fit(l.line, 480, 136, 72, 305, W); this.fit(l.sub, 480, 184, 42, 305, Y); }
         for (let i = 0; i < care; i++) this.mark(752 - i * 40, 206, 30, care === 3 ? R : Y);
@@ -184,6 +197,7 @@
         const left = x + i * 170, prev = i ? rest[i - 1] : near ? next : null, gap = prev ? n.at - prev.end : n.at - s.at;
         this.text(gap < 45 ? 'into' : P.roundGap(gap) + ' m', left, 334, 28, D, 'left', 600);
         const deg = n.junction ? 90 : n.hairpin ? 180 : ANGLE[n.grade];
+        if (n.round) { this.round(left, 340, 84, n, Y); if (n.exit) this.text(String(n.exit), left + 88, 410, 76, W); return; }
         this.bend(left + 34, 384, 70, deg * (n.dir || 1), n.hairpin || n.junction || n.mods.includes('tightens') ? Y : W);
         this.text(n.junction ? 'Jct' : n.hairpin ? 'Hp' : String(n.grade), left + 78, n.junction || n.hairpin ? 402 : 410, n.junction || n.hairpin ? 48 : 76, W);
       });
@@ -236,10 +250,13 @@
     }
 
     night(s, next, dist, care) {
-      if (care >= 2) { this.bend(660, 230, 130, next.dir * 80, care === 3 ? R : '#ffb52e'); }
+      if (care >= 2 && next.round) this.round(595, 165, 130, next, care === 3 ? R : '#ffb52e');
+      else if (care >= 2) { this.bend(660, 230, 130, next.dir * 80, care === 3 ? R : '#ffb52e'); }
     }
 
     /* ---------- shapes ---------- */
+    /** a roundabout, with the way out if it's known */
+    round(x, y, size, n, color) { root.NavIcon.draw(this.g, x, y, size, { type: 'roundabout', modifier: n.dir < 0 ? 'left' : n.dir > 0 ? 'right' : 'straight', exit: n.exit || undefined }, color); }
     /** a road bending by `deg` (+ right), with an arrowhead; 180 = a hairpin */
     bend(cx, cy, size, deg, color) {
       const g = this.g, w = size * 0.15, d = Math.sign(deg) || 1, a = Math.abs(deg);

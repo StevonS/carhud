@@ -104,7 +104,7 @@ ok('Google Maps: takes the turn it announced, by name or by side, and drives pas
 });
 ok('reads the map server\'s answer, reversed one-ways included', () => {
     const g = [{ lat: 1, lon: 2 }, { lat: 3, lon: 4 }], w = fromOverpass({ elements: [{ tags: { ref: '8', highway: 'motorway' }, geometry: g }, { tags: { name: 'A', oneway: '-1' }, geometry: g }, { tags: {} }] });
-    assert.deepStrictEqual(w, [{ name: '8', oneway: true, pts: [[2, 1], [4, 3]] }, { name: 'A', oneway: true, pts: [[4, 3], [2, 1]] }]);
+    assert.deepStrictEqual(w, [{ name: '8', round: false, oneway: true, pts: [[2, 1], [4, 3]] }, { name: 'A', round: false, oneway: true, pts: [[4, 3], [2, 1]] }]);
 });
 ok('voices make sound', () => { voices.forEach((v) => { const s = new Voice().pcm(v.id, ['caution', 'three left']); let m = 0; for (let i = 0; i < s.data.length; i += 2) m = Math.max(m, Math.abs(s.data.readInt16LE(i))); assert(s.data.length > s.rate * 1.2 && m > 8000 && m <= 32767, v.id + ' ' + m); }); });
 ok('saved routes: save, list, reverse, delete, no escapes', () => {

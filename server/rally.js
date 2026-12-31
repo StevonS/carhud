@@ -19,6 +19,7 @@ const { GoogleMaps } = require('./gmaps');
 
 const PAGES = [['map', 'Map'], ['codriver', 'Co-driver'], ['engine', 'Engine'], ['timer', 'Timer'], ['grip', 'G-force'], ['night', 'Night']];
 const WINDOW = [250, 1500];            // metres of road behind / ahead that the screens get
+const ROUND = /^(roundabout|rotary|roundabout turn)$/;
 const TURNS = /^(turn|end of road|roundabout|rotary|roundabout turn|fork|on ramp|off ramp|merge)$/;
 
 /** saves in one step: the car can cut the power at any moment, and half a file is worse than an old one */
@@ -53,7 +54,7 @@ class Rally extends EventEmitter {
         this.caller = new Caller();
         this.gmaps = new GoogleMaps();              // Google Maps' next turn, from the Android app
         this.resetTimer();
-        this.road = null; this.at = 0; this.fixAt = 0; this.sent = null; this.roadId = 0;
+        this.road = null; this.at = 0; this.fixAt = 0; this.pos = NaN; this.lag = 0; this.miss = 0; this.doubt = 0; this.settled = 0; this.sent = null; this.roadId = 0;
         this.dir = dataDir; this.zero = null; this.spot = null; this.aroundId = 0; this.aroundAt = null; this.roadsFrom = null; this._remember();
         phone.on('gps', (g) => this._gps(g));
         phone.on('route', () => this._route());
@@ -88,7 +89,7 @@ class Rally extends EventEmitter {
 
     /* ---------- the road ---------- */
     setRoads(list, old) {
-        const n = this.roads.setRoads(list); this.aroundAt = null; this._pick();
+        const n = this.roads.setRoads(list); this.aroundAt = null; if (this.free) this.free.legs = null; this._pick();       // its streets have other numbers now
         // kept for the next start: the map is there before the phone has downloaded anything
         if (!old) { const g = this.gps || this.spot; this.roadsFrom = g ? [g.lon, g.lat] : null; keep(path.join(this.dir, 'streets.json'), JSON.stringify({ when: Date.now(), from: this.roadsFrom, roads: list })); }
         return n;
@@ -110,11 +111,11 @@ class Rally extends EventEmitter {
     }
     /** the map without a route: the streets around the car, in metres from a fixed point. Sent again as the car moves on */
     _streets(now, speed) {
-        const s = this.spot; if (!s) return null;
+        const T = this.phone.track, t = T && this.gps && T.pose(), s = t ? { lat: t.lat, lon: t.lon } : this.spot; if (!s) return null;
         const far = (o) => Math.hypot((s.lon - o[0]) * Math.cos(s.lat * Math.PI / 180), s.lat - o[1]) * 111195;
         if (!this.zero || far(this.zero) > 30000) { this.zero = [s.lon, s.lat]; this.aroundAt = null; }
-        const m = Math.PI / 180 * 6371000, k = Math.cos(this.zero[1] * Math.PI / 180), age = (now - this.fixAt) / 1000, fresh = !!this.gps && age < 6, h = this.heading === undefined ? null : this.heading * Math.PI / 180;
-        const go = fresh && h !== null ? speed / 3.6 * Math.min(age, 2) : 0, x = (s.lon - this.zero[0]) * m * k + Math.sin(h || 0) * go, y = (s.lat - this.zero[1]) * m + Math.cos(h || 0) * go;
+        const m = Math.PI / 180 * 6371000, k = Math.cos(this.zero[1] * Math.PI / 180), age = (now - this.fixAt) / 1000, fresh = !!this.gps && age < 6, h = t && t.heading !== null ? t.heading * Math.PI / 180 : this.heading === undefined || this.heading === null ? null : this.heading * Math.PI / 180;
+        const go = !t && fresh && h !== null ? speed / 3.6 * Math.min(age, 2) : 0, x = (s.lon - this.zero[0]) * m * k + Math.sin(h || 0) * go, y = (s.lat - this.zero[1]) * m + Math.cos(h || 0) * go;
         if (!this.aroundAt || Math.hypot(x - this.aroundAt[0], y - this.aroundAt[1]) > 200) {
             this.aroundAt = [x, y]; let list = [];
             if (this.roads.origin) { const o = this.roads.toXY(this.zero[0], this.zero[1]); list = this.roads.near([x + o[0], y + o[1]], 900, 260).map((w) => w.map((p) => [Math.round(p[0] - o[0]), Math.round(p[1] - o[1])])); }
@@ -129,34 +130,91 @@ class Rally extends EventEmitter {
         if (nav.route) {
             const c = nav.route.coords, pts = Pacenotes.fromLonLat(c), line = Pacenotes.line(pts);
             const total = line.length / (nav.total || 1);               // flat metres here, great-circle metres in nav: same road, tiny difference
-            const turns = (nav.route.steps || []).map((s, i) => ({ s, at: nav.stepAt[i] })).filter((x) => x.at !== null && TURNS.test(x.s.type))
-                .map((x) => ({ at: x.at * total, dir: /left/.test(x.s.modifier) ? -1 : /right/.test(x.s.modifier) ? 1 : 0, name: x.s.name || '' }))
-                .filter((x) => x.dir);
+            const turns = (nav.route.steps || []).map((s, i) => ({ s, i, at: nav.stepAt[i] })).filter((x) => x.at !== null && TURNS.test(x.s.type))
+                .map((x) => {
+                    const t = { at: x.at * total, dir: /left/.test(x.s.modifier) ? -1 : /right/.test(x.s.modifier) ? 1 : 0, name: x.s.name || '' };
+                    if (!ROUND.test(x.s.type)) return t;
+                    const after = nav.route.steps[x.i + 1], end = after && /^exit /.test(after.type) && nav.stepAt[x.i + 1] ? nav.stepAt[x.i + 1] * total : t.at + (x.s.type === 'roundabout turn' ? 30 : 60);
+                    return Object.assign(t, { round: true, end: Math.max(t.at + 10, Math.min(t.at + 300, end)), exit: Number(x.s.exit) || null });
+                }).filter((x) => x.dir || x.round);
             this.route = { line, k: total, notes: Pacenotes.read(pts, turns), sides: [], start: c[0], routed: true, id: ++this.roadId };
-            if (nav.progress) this.fixPos = this._along();        // where the car is on it, now: the next position is up to a second away
+            if (nav.progress) { this.pos = this._along(); this.lag = 0; }        // where the car is on it, now: the next position is up to a second away
         }
         this._pick();
     }
 
     _along() { const n = this.phone.nav; return (n.doneExact === undefined ? n.progress.done : n.doneExact) * this.route.k; }
+    /**
+     * A position. The car is already where its own speed took it (_tick); this corrects that a little, and only changes
+     * the road when the positions leave no other explanation: one odd second mustn't turn the map or make up a bend.
+     */
     _gps(g) {
         this.fixAt = Date.now(); this.gps = g;
         if (g.heading !== null && (g.speed === null || g.speed > 6)) this.heading = g.heading;
         this._keepSpot(g);
-        const nav = this.phone.nav, pr = nav.progress;
-        if (this.route && pr && !pr.offRoute && !this.google()) { this.fixPos = this._along(); this.free = null; }
+        const nav = this.phone.nav, pr = nav.progress, T = this.phone.track, since = T && g.when ? T.since(g.when) : 0;       // how far it has driven since that was measured
+        if (this.route && pr && !pr.offRoute && !this.google()) {
+            if (g.ok !== false) this._correct(this._along() + since * this.route.k, this.road !== this.route);
+            this.free = null; this.miss = 0; this.settled = 9;
+        } else if (this.road === this.route && this.route && !this.google() && pr && !this.free) { this._find(g, since); }
+        else this._follow(g, since);
+        this._pick();
+    }
+    /** the best guess moves a little towards where the GPS says; what the screen shows glides after it (_tick) */
+    _correct(z, jump) {
+        const e = z - this.pos;
+        if (jump || !isFinite(e) || Math.abs(e) > 60) { this.pos = z; this.lag = 0; return; }
+        const d = e * (Math.abs(e) > 20 ? 0.5 : 0.35); this.pos += d; this.lag -= d;
+    }
+    /** just off a roundabout by a way that nobody told us, or still on it? */
+    _guess(at) { const f = this.free; return !!f && !!f.rounds && (f.inside || f.rounds.some((r) => !r.silent && !r.exit && at > r.at - 5 && at < r.end + 120)); }
+    _hint() { return this.gmaps.active() ? this.gmaps.hint() : null; }
+    _follow(g, since) {
+        const f = this.free; if (!f || !f.legs || !this.roads.origin) return this._find(g, since);
+        const p = this.roads.toXY(g.lon, g.lat), h = this.heading === undefined || this.heading === null ? null : this.heading * Math.PI / 180, then = this.pos - since;
+        const fit = this.roads.fit(f, p, h, then), acc = Math.min(20, g.accuracy || 6), ends = this.pos > f.length - 15;
+        if (g.ok === false) { if (this.miss < 5) return; }                                   // not to be believed: the car just drives on
         else {
-            const a = this.roads.fix({ lat: g.lat, lon: g.lon, heading: this.heading === undefined ? null : this.heading, speed: g.speed }, this.gmaps.active() ? this.gmaps.hint() : null);
-            if (!a) this.free = null;
-            else {
-                const line = Pacenotes.line(a.pts), junctions = a.junction ? [{ at: Math.max(0, line.length - 4), dir: 0, name: '' }] : [];
-                if (a.turned && a.turned.dir) junctions.push({ at: a.turned.len, dir: a.turned.dir, name: a.turned.name });
-                const p = a.pts[a.pts.length - 1];
-                this.free = { line, k: 1, notes: Pacenotes.read(a.pts, junctions), sides: this.roads.near(line.pose(a.at), 700), routed: false, guided: this.gmaps.active(), id: ++this.roadId, end: p, street: this.roads.street() };
-                this.fixPos = a.at;
+            const fits = fit && fit.d < 12 + acc && fit.angle < 0.7 && !ends, other = h === null ? null : this.roads.match(p, h), same = other && fit && f.legs.some((l) => l.wi === other.wi && l.dir === other.dir && Math.abs(l.i - other.i) <= 1 && Math.abs(l.from - fit.at) < 80);
+            // which way off a roundabout is a guess, unless the directions said so: there the first sign of another way counts
+            const guess = this._guess(then), cost = fit ? fit.d + fit.angle * 25 : 99;
+            if (guess && other && !same && other.cost + 5 < cost) { this._find(g, since); return; }
+            if (fits) {
+                this.miss = 0; this.doubt = other && !same && other.cost + 12 < fit.d + fit.angle * 25 ? this.doubt + 1 : 0;
+                if (this.doubt < 4) {
+                    this.settled++; this._correct(fit.at + since);
+                    const hint = this._hint(), key = hint ? hint.name + '|' + hint.dir + '|' + hint.round + '|' + hint.exit : '';
+                    // look further ahead when it's needed, on the same road
+                    if (key !== f.key || hint && !f.turned && hint.dist < f.length - this.pos + 150 || f.length - this.pos < 700 && !f.shut) { const r = this.roads.extend(f, this.pos, hint); if (r) this._take(r, r.at, key, g); }
+                    return;
+                }
+            } else {
+                this.miss++;
+                // standing still or crawling, the heading means nothing; and one position off the road isn't a turn yet
+                const clear = other && !same && other.cost < 12 + acc * 0.6 && (!fit || fit.angle > 0.8 || f.inside);
+                if (this.miss < (ends || clear ? 1 : 3) + (clear && !ends && !f.inside ? 1 : 0)) return;
             }
         }
-        this._pick();
+        this._find(g, since);
+    }
+    /** which road is this? From nothing, or after leaving the one we were on */
+    _find(g, since) {
+        const hint = this._hint(), a = this.roads.fix({ lat: g.lat, lon: g.lon, heading: this.heading === undefined ? null : this.heading, speed: g.speed }, hint);
+        this.miss = 0; this.doubt = 0;
+        if (!a) { this.free = null; this.settled = 0; return; }
+        const known = this.free && !this.free.legs; if (!known) this.settled = 0;
+        this._take(a, Math.min(a.length, a.at + since), hint ? hint.name + '|' + hint.dir + '|' + hint.round + '|' + hint.exit : '', g);
+    }
+    _take(a, pos, key, g) {
+        const line = Pacenotes.line(a.pts), was = this.free, shown = was && isFinite(this.pos) ? was.line.pose(Math.max(0, Math.min(was.line.length, this.pos + this.lag))) : null;
+        const junctions = a.junction && !a.rounds.some((r) => r.at > a.length - 20) ? [{ at: Math.max(0, line.length - 4), dir: 0, name: '' }] : [];
+        if (a.turned && a.turned.dir && !a.turned.round) junctions.push({ at: a.turned.len, dir: a.turned.dir, name: a.turned.name });
+        a.rounds.forEach((r) => junctions.push(r.silent ? r : Object.assign({ round: true }, r)));
+        const p = a.pts[a.pts.length - 1];
+        this.free = { line, k: 1, notes: Pacenotes.read(a.pts, junctions), sides: [], routed: false, guided: this.gmaps.active(), id: ++this.roadId, end: p, street: this.roads.street(), legs: a.legs, pts: a.pts, length: a.length, turned: a.turned, rounds: a.rounds, shut: a.junction || a.length - a.at < 1100, inside: !!a.inside, key };
+        this.pos = pos; this.lag = 0;
+        // the picture carries on from where it was, if that's on this road too
+        if (shown) { let best = null; for (let s = Math.max(0, pos - 60); s <= Math.min(line.length, pos + 60); s += 1) { const q = line.pose(s), d = Math.hypot(q[0] - shown[0], q[1] - shown[1]); if (!best || d < best.d) best = { d, s }; } if (best && best.d < 8) this.lag = best.s - pos; }
     }
 
     /** which road the HUD shows now */
@@ -166,11 +224,21 @@ class Rally extends EventEmitter {
         this.road = onRoute ? this.route : this.free || null;
     }
 
-    _where(now, speed) {
+    _where(now) {
         if (this.mode === 'demo') return this.demo.at;
-        const age = (now - this.fixAt) / 1000;
-        if (!this.road || age > 4 || !isFinite(this.fixPos)) return null;                                     // no fresh position: no notes, rather than old ones
-        return Math.min(this.road.line.length, this.fixPos + speed / 3.6 * Math.min(age, 2));       // GPS comes once a second: move on at the car's speed in between
+        // no fresh position: no notes, rather than old ones. With the car's own speed it can go on for a while longer
+        if (!this.road || now - this.fixAt > (this.sure ? 8000 : 4000) || !isFinite(this.pos)) return null;
+        return Math.max(0, Math.min(this.road.line.length, this.pos + this.lag));
+    }
+    /** no position for a while: then the road says which way the car goes, not a straight line */
+    _bridge(now) {
+        const R = this.road, T = this.phone.track; if (!R || !T || now - this.fixAt < 1500 || now - this.fixAt > 15000 || this.miss || this.settled < 2 || !R.routed && this._guess(this.pos) || !(this.pos < R.line.length - 1)) return;
+        const p = R.line.pose(this.pos), o = R.routed ? R.start : this.roads.origin; if (!o) return;
+        T.put(o[1] + p[1] / 111194.93, o[0] + p[0] / 111194.93 / Math.cos(o[1] * Math.PI / 180), p[2]);
+    }
+    /** the car drives on between two positions, and the picture catches up with the best guess without ever going backwards */
+    _drive(v, dt) {
+        this.pos += v * dt; const step = Math.min(Math.abs(this.lag), v * dt * 0.5 + (v < 1 ? 0 : 0.02)); this.lag -= Math.sign(this.lag) * step;
     }
 
     /* ---------- 30 times a second ---------- */
@@ -189,8 +257,10 @@ class Rally extends EventEmitter {
         const T = this.trip;
         if (v.speed > 4) T.started = true;
         if (T.started) { T.seconds += dt; T.driven += v.speed / 3.6 * dt; if (Math.floor(T.driven / 1000) > T.splits.length) T.splits.push(Math.round(T.seconds * 10) / 10); }
-        const at = this._where(now, v.speed), road = this.road;
-        if (at !== null && road && this.set.voice && this.n % 3 === 0) {
+        if (this.mode !== 'demo') { if (this.phone.track) this.phone.track.step(v.speed / 3.6, now); if (this.road) this._drive(v.speed / 3.6 * (this.road.k || 1), dt); this._bridge(now); }
+        const at = this._where(now), road = this.road;
+        // a road that was only just found has to prove itself first, and one that the last position doesn't fit is no ground for a call
+        if (at !== null && road && this.set.voice && this.n % 3 === 0 && (this.mode === 'demo' || this.settled > 0 && this.miss === 0)) {
             const say = this.caller.update({ at, speed: v.speed, notes: road.notes, timing: this.set.timing, short: this.set.calls === 'short' }, now / 1000);
             if (say) this.emit('call', say);
         }
@@ -204,13 +274,14 @@ class Rally extends EventEmitter {
 
     _sendRoad(at) {
         const L = this.road.line, a = Math.max(0, Math.floor((at - WINDOW[0]) / 5)), b = Math.min(L.pts.length, Math.ceil((at + WINDOW[1]) / 5) + 1), r = (n) => Math.round(n * 10) / 10;
+        if (!this.road.routed && this.road.legs !== undefined) this.road.sides = this.roads.near(L.pose(at + 300), 1000);
         // the map's side roads come from the phone's download, which has its own zero point
         if (this.road.start && this.roads.origin) { const o = this.roads.toXY(this.road.start[0], this.road.start[1]), p = L.pose(at + 300); this.road.sides = this.roads.near([p[0] + o[0], p[1] + o[1]], 1000).map((s) => s.map((q) => [q[0] - o[0], q[1] - o[1]])); }
         const from = a * 5, to = (b - 1) * 5;
         this.sent = { id: this.road.id, from, to };
         this.roadMsg = { t: 'road', road: { id: this.road.id, from, routed: this.road.routed, guided: !!this.road.guided, ends: b >= L.pts.length, length: L.length,
             pts: L.pts.slice(a, b).map((p) => [r(p[0]), r(p[1])]),
-            notes: this.road.notes.filter((n) => n.end > from && n.at < to).map((n) => ({ at: r(n.at), end: r(n.end), dir: n.dir, grade: n.grade, radius: r(n.radius), hairpin: n.hairpin, junction: n.junction, name: n.name, mods: n.mods, gap: n.gap })),
+            notes: this.road.notes.filter((n) => n.end > from && n.at < to).map((n) => ({ at: r(n.at), end: r(n.end), dir: n.dir, grade: n.grade, radius: r(n.radius), hairpin: n.hairpin, junction: n.junction, round: n.round, exit: n.exit, name: n.name, mods: n.mods, gap: n.gap })),
             sides: this.road.sides.map((s) => s.map((p) => [Math.round(p[0]), Math.round(p[1])])) } };
         this.emit('road', this.roadMsg);
     }
@@ -219,8 +290,8 @@ class Rally extends EventEmitter {
     google() { return this.gmaps.active() && (!this.phone.nav.route || this.gmaps.began > (this.routeAt || 0)); }
     /** the next notes in words, for the phone's Drive screen: [{ at: metres from here, dir: -1|1|0, grade, text }] */
     ahead(n) {
-        const at = this._where(Date.now(), this.values.speed || 0); if (at === null || !this.road) return [];
-        return this.road.notes.filter((x) => x.at > at - 5).slice(0, n).map((x) => ({ at: Math.max(0, Math.round((x.at - at) * (this.road.k || 1))), dir: x.dir, grade: x.grade, hairpin: !!x.hairpin, junction: !!x.junction, mods: x.mods || [] }));
+        const at = this._where(Date.now()); if (at === null || !this.road) return [];
+        return this.road.notes.filter((x) => x.at > at - 5).slice(0, n).map((x) => ({ at: Math.max(0, Math.round((x.at - at) * (this.road.k || 1))), dir: x.dir, grade: x.grade, hairpin: !!x.hairpin, junction: !!x.junction, round: !!x.round, exit: x.exit || null, mods: x.mods || [] }));
     }
     frame(at) {
         const v = this.values, r = (x, d) => (typeof x === 'number' && isFinite(x) ? Math.round(x * 10 ** d) / 10 ** d : null), T = this.trip;

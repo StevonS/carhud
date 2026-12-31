@@ -1,5 +1,12 @@
 # Changelog
 
+## RallyHUD 1.23.0, app 8.4
+- **The car no longer jumps or turns by itself on the map.** Between two GPS positions it drives on at the car's own speed along its road, and each position only corrects that a little. One that the car can't have reached, or a heading it can't have turned to, is left out unless the next ones agree. Positions that waited on a bad Bluetooth line count for when they were measured, not for when they arrived.
+- The HUD stays on the road you're on until the positions leave no other explanation. It used to pick the road again every second, so one bad position could put you on a side street, with its bends.
+- When it does have to correct itself, the map glides there.
+- The co-driver waits when the last position doesn't fit the road, so a bad moment doesn't make up a bend.
+- **Roundabouts get one call**: "roundabout ahead", or "roundabout, second exit" when Google Maps or your route says which one. The way in, the circle and the way out are no longer called as bends.
+
 ## RallyHUD 1.22.0, app 8.3
 - **Fixed: Bluetooth "connected", but no location and no page changes.** The Pi 3's own Bluetooth line now and then loses a few bytes. After that the Pi waited for data that never came, for the rest of the drive, while both sides thought they were connected. Now both notice within seconds and carry on, on the same connection.
 - The app also ends a connection on which the HUD answers nothing for 40 seconds, and a Bluetooth call that Android never finishes no longer stops it from trying again.

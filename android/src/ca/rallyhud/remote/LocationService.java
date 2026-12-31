@@ -106,7 +106,7 @@ public class LocationService extends Service implements LocationListener {
         if (!near) return;
         Hud hud = Hud.get(this);
         if (l.getElapsedRealtimeNanos() < android.os.SystemClock.elapsedRealtimeNanos() - 3000000000L) { keep(hud, l); return; }       // it waited behind one that didn't get through: too late for the map, not for the trip
-        String j = String.format(Locale.US, "{\"app\":true,\"time\":%d,\"alt\":%s,\"lat\":%.7f,\"lon\":%.7f,\"accuracy\":%.1f,\"speed\":%s,\"heading\":%s}", System.currentTimeMillis(), l.hasAltitude() ? String.format(Locale.US, "%.1f", l.getAltitude()) : "null", l.getLatitude(), l.getLongitude(), l.getAccuracy(),
+        String j = String.format(Locale.US, "{\"app\":true,\"time\":%d,\"fixed\":%d,\"alt\":%s,\"lat\":%.7f,\"lon\":%.7f,\"accuracy\":%.1f,\"speed\":%s,\"heading\":%s}", System.currentTimeMillis(), System.currentTimeMillis() - Math.max(0, (android.os.SystemClock.elapsedRealtimeNanos() - l.getElapsedRealtimeNanos()) / 1000000), l.hasAltitude() ? String.format(Locale.US, "%.1f", l.getAltitude()) : "null", l.getLatitude(), l.getLongitude(), l.getAccuracy(),
             l.hasSpeed() ? String.format(Locale.US, "%.2f", l.getSpeed()) : "null", l.hasBearing() ? String.format(Locale.US, "%.1f", l.getBearing()) : "null");
         try {
             if (!hud.reachable()) throw new IOException("away");

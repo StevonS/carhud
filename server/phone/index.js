@@ -6,6 +6,7 @@
  *         'notification-removed', 'gps' (fix), 'log' (level, text)
  */
 const path = require('path');
+const { Track, Clock } = require('./track');
 const { spawn } = require('child_process');
 const { EventEmitter } = require('events');
 const { Nav, bearing } = require('./nav');
@@ -17,7 +18,7 @@ class Phone extends EventEmitter {
         this.bt = { available: false, adapter: null, devices: [], media: null, volume: null, error: null, errorAt: null };
         this.pairing = null;
         this.notifications = [];
-        this.gps = null;
+        this.gps = null; this.track = new Track(); this.clock = new Clock();
         this.gpsPrev = null;
         this.gLat = 0; this.gLong = 0;
         this.nav = new Nav();
@@ -116,26 +117,27 @@ class Phone extends EventEmitter {
         const now = Date.now();
         // speed: from the phone (m/s -> km/h) when it gives one, otherwise from the distance moved
         let speed = f.speedKmh !== undefined ? Number(f.speedKmh) : (f.speed !== undefined && f.speed !== null && !f.sim ? Number(f.speed) * 3.6 : Number(f.speed));
-        const prev = this.gps;
+        const prev = this.gps, when = this.clock.when(typeof f.fixed === 'number' ? f.fixed : f.time, now);      // it may have waited on a bad line
         if (!isFinite(speed) || speed < 0) speed = null;
         let heading = f.heading !== undefined && f.heading !== null && isFinite(f.heading) ? Number(f.heading) : null;
         if (prev && now - prev.at < 5000) {
-            const dt = (now - prev.at) / 1000;
+            const dt = (when - prev.when) / 1000;
             if (speed === null && dt > 0.5) speed = Math.round(require('./nav').haversine([prev.lon, prev.lat], [lon, lat]) / dt * 3.6);
             if (heading === null && speed > 5) heading = bearing([prev.lon, prev.lat], [lon, lat]);
+            this.believed = this.track.fix({ lat, lon, speed, heading, accuracy: Number(f.accuracy) || null }, when); heading = this.believed.heading;
             if (dt > 0.2 && speed !== null && prev.speed !== null) {
                 const a = (speed - prev.speed) / 3.6 / dt / 9.80665;
                 if (Math.abs(a) < 2) this.gLong = 0.6 * this.gLong + 0.4 * a;
                 if (heading !== null && prev.heading !== null && speed > 10) {
                     const dh = ((heading - prev.heading + 540) % 360) - 180;
                     const g = (speed / 3.6) * (dh * Math.PI / 180) / dt / 9.80665;
-                    if (Math.abs(g) < 2) this.gLat = 0.6 * this.gLat + 0.4 * g;
+                    if (Math.abs(g) < 1.2) this.gLat = 0.6 * this.gLat + 0.4 * g;
                 }
             }
-        }
-        this.gps = { lat, lon, speed, heading, accuracy: Number(f.accuracy) || null, alt: typeof f.alt === 'number' && isFinite(f.alt) ? f.alt : null, at: now, sim: !!f.sim };
+        } else { this.believed = this.track.fix({ lat, lon, speed, heading, accuracy: Number(f.accuracy) || null }, when); heading = this.believed.heading; }
+        const { ok } = this.believed; this.gps = { lat: this.believed.lat, lon: this.believed.lon, ok, when, speed, heading, accuracy: Number(f.accuracy) || null, alt: typeof f.alt === 'number' && isFinite(f.alt) ? f.alt : null, at: now, sim: !!f.sim };
         if (this.nav.route) {
-            const pr = this.nav.update({ lat, lon, speed: speed || 0, accuracy: this.gps.accuracy });
+            const pr = this.nav.update({ lat: this.gps.lat, lon: this.gps.lon, speed: speed || 0, accuracy: this.gps.accuracy });
             if (pr && pr.arrived && !this.arrivedSaid) { this.arrivedSaid = true; this.log('info', 'navigation: arrived at ' + (this.nav.route.dest && this.nav.route.dest.name)); }
         }
         this.emit('gps', this.gps);

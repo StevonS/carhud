@@ -6,7 +6,8 @@
     python3 tools/render_voices.py en-us-libritts-high.onnx
 
 Writes sounds/voices/<id>.ulaw (8-bit mu-law, mono) and <id>.json {name, rate, clips: {phrase: [start, length]}}.
-Add a voice by adding a line to VOICES (the model has 904 speakers, 0-903).
+Add a voice by adding a line to VOICES (the model has 904 speakers, 0-903). Phrases that a voice already has are
+kept as they are and only the new ones are recorded, at the end; delete a voice's two files to record it all again.
 """
 import json, os, sys
 import numpy as np
@@ -21,6 +22,7 @@ for b in base:
         if m and b.startswith('junction'): continue
         t=b+(', '+m if m else ''); P+= [t,'into '+t]
 P+=['caution','double caution','triple caution','flat','then flat','junction ahead','co-driver ready']
+P+=['roundabout ahead']+['roundabout, '+x+' exit' for x in ('first','second','third','fourth','fifth','sixth')]
 P+=[str(n) for n in (50,60,70,80,90,100,150,200,250,300,350,400,450,500)]
 SAY={'50':'fifty','60':'sixty','70':'seventy','80':'eighty','90':'ninety','100':'one hundred','150':'one fifty','200':'two hundred','250':'two fifty','300':'three hundred','350':'three fifty','400':'four hundred','450':'four fifty','500':'five hundred'}
 def ulaw(x):
@@ -33,8 +35,10 @@ def main(model):
     out=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','sounds','voices'); os.makedirs(out,exist_ok=True)
     v=PiperVoice.load(model); r=v.config.sample_rate
     for vid,(name,speaker,speed) in VOICES.items():
-        buf=[]; clips={}; at=0
-        for p in P:
+        buf=[]; clips={}; at=0; have=os.path.join(out,vid+'.json')
+        if os.path.exists(have):
+            old=json.load(open(have)); assert old['rate']==r; clips=old['clips']; buf=[np.fromfile(os.path.join(out,vid+'.ulaw'),np.uint8)]; at=len(buf[0])
+        for p in [q for q in P if q not in clips]:
             t=SAY.get(p,p); t=t[0].upper()+t[1:]+('!' if 'caution' in p else '.')
             a=np.concatenate([c.audio_float_array for c in v.synthesize(t,SynthesisConfig(length_scale=speed,noise_scale=.45,noise_w_scale=.5,speaker_id=speaker))])
             a=trim(a,r); a=a*min(0.16/np.sqrt((a**2).mean()),0.97/np.abs(a).max())
