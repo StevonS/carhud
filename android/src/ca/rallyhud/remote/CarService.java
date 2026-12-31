@@ -15,8 +15,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * What Android Auto shows. Android Auto thinks this is a music app: the "songs" are the HUD's pages, and choosing
- * one switches the HUD. It never says that it's playing, so the player card, the wheel's buttons and the speakers stay
+ * What Android Auto shows. Android Auto thinks this is a music app. Its buttons are folders, not songs (Taps.java): a
+ * song would open the player, which waits for music and then says that it couldn't load your selection. It never says that it's playing, so the player card, the wheel's buttons and the speakers stay
  * with your real music app.
  */
 public class CarService extends MediaBrowserService {
@@ -58,15 +58,16 @@ public class CarService extends MediaBrowserService {
         List<MediaItem> l = new ArrayList<MediaItem>();
         HudClient c = hud.client;
         if (ROOT.equals(parent)) {
-            l.add(item(TAB_PAGES, "Pages", null, R.drawable.tab_pages, MediaItem.FLAG_BROWSABLE));
+            l.add(item(TAB_PAGES, "Pages", null, R.drawable.tab_pages, MediaItem.FLAG_BROWSABLE, GRID));
             l.add(item(TAB_LIVE, "Live", null, R.drawable.tab_live, MediaItem.FLAG_BROWSABLE));
             l.add(item(TAB_CAR, "Garage", null, R.drawable.tab_car, MediaItem.FLAG_BROWSABLE));
-            l.add(item(TAB_MORE, "Controls", null, R.drawable.tab_more, MediaItem.FLAG_BROWSABLE));
+            l.add(item(TAB_MORE, "Controls", null, R.drawable.tab_more, MediaItem.FLAG_BROWSABLE, GRID));
+        } else if (Taps.is(parent)) {
+            touched(l, parent);
         } else if (c.plain && (TAB_PAGES.equals(parent) || TAB_MORE.equals(parent))) {
             l.add(item(TAB_LIVE, "This HUD changes its screens by itself", "Live readings are in the Live tab", R.drawable.tab_pages, MediaItem.FLAG_BROWSABLE)); other(l, c);
         } else if (TAB_PAGES.equals(parent)) {
-            for (int i = 0; i < HudClient.PAGES.length; i++)
-                l.add(item(HudClient.PAGES[i], HudClient.NAMES[i], HudClient.PAGES[i].equals(c.page) ? "On the HUD" : null, icon(HudClient.PAGES[i]), MediaItem.FLAG_PLAYABLE));
+            pages(l, c.page);
         } else if (TAB_LIVE.equals(parent)) {
             live(l); seen = SystemClock.elapsedRealtime(); ui.removeCallbacks(again); ui.postDelayed(again, hud.live == null ? 1000 : 2000);
         } else if (TAB_CAR.equals(parent) || parent.startsWith(CAR)) {
@@ -74,11 +75,35 @@ public class CarService extends MediaBrowserService {
         } else if (parent.startsWith(ONE)) {
             about(l, parent.substring(ONE.length()));
         } else if (TAB_MORE.equals(parent)) {
-            l.add(item(VOICE, c.voice ? "Turn voice off" : "Turn voice on", "Co-driver", R.drawable.voice, MediaItem.FLAG_PLAYABLE));
-            l.add(item(HEAR, "Hear the voice", "Co-driver", R.drawable.hear, MediaItem.FLAG_PLAYABLE));
-            l.add(item(TIMER, "Reset timer", "Trip", R.drawable.timer, MediaItem.FLAG_PLAYABLE)); other(l, c);
+            controls(l, c, null);
         }
         result.sendResult(l);
+    }
+    /* ---------- the buttons ---------- */
+    private final Taps taps = new Taps(System.currentTimeMillis());
+    private String failed;                                          // the button that didn't get through
+    private MediaItem button(String list, String what, String title, String sub, int icon) { return taps.peeks ? item(what, title, sub, icon, MediaItem.FLAG_PLAYABLE) : item(list + what, title, sub, icon, MediaItem.FLAG_BROWSABLE, GRID); }
+    private void pages(List<MediaItem> l, String on) {
+        String t = taps.list(); for (int i = 0; i < HudClient.PAGES.length; i++) l.add(button(t, HudClient.PAGES[i], HudClient.NAMES[i], HudClient.PAGES[i].equals(on) ? "On the HUD" : null, icon(HudClient.PAGES[i])));
+    }
+    private void controls(List<MediaItem> l, HudClient c, String did) {
+        String t = taps.list();
+        l.add(button(t, VOICE, c.voice ? "Turn voice off" : "Turn voice on", VOICE.equals(did) ? c.voice ? "It's on" : "It's off" : "Co-driver", R.drawable.voice));
+        l.add(button(t, HEAR, "Hear the voice", HEAR.equals(did) ? "Listen" : "Co-driver", R.drawable.hear));
+        l.add(button(t, TIMER, "Reset timer", TIMER.equals(did) ? "Done" : "Trip", R.drawable.timer)); other(l, c);
+    }
+    /** a button's own list: do it the first time, and show the same buttons with what it changed */
+    private void touched(List<MediaItem> l, final String id) {
+        final String what = Taps.what(id); HudClient c = hud.client; final boolean now = taps.touch(id, SystemClock.elapsedRealtime());
+        if (now) { failed = null; ui.postDelayed(new Runnable() { @Override public void run() { if (taps.stands(id)) choose(what); else { notifyChildrenChanged(TAB_PAGES); notifyChildrenChanged(TAB_MORE); } } }, 160); }
+        if (what.equals(failed)) l.add(button(taps.list(), what, "The HUD didn't answer", "Try again", R.drawable.live_warn));
+        boolean page = java.util.Arrays.asList(HudClient.PAGES).contains(what);
+        if (what.startsWith(SWITCH)) {
+            boolean eva = what.equals(SWITCH + "eva");
+            if (c.plain == eva && !now) { if (eva) l.add(item(TAB_LIVE, "Evangelion HUD is on", "It changes its screens by itself", R.drawable.tab_pages, MediaItem.FLAG_BROWSABLE)); else pages(l, c.page); other(l, c); }
+            else if (!what.equals(failed)) l.add(item(TAB_LIVE, eva ? "Starting the Evangelion HUD" : "Changing to the Rally HUD", "It can take a moment", R.drawable.tab_pages, MediaItem.FLAG_BROWSABLE));
+        } else if (page) pages(l, now ? what : c.page);
+        else controls(l, c, now && VOICE.equals(what) || what.equals(failed) ? null : what);
     }
     /* The car right now, as rows: the first is the most important tip, then the readings, always in the same order so
      * nothing jumps about. Android Auto asks for the list again after notifyChildrenChanged, but only while it's on the
@@ -117,8 +142,13 @@ public class CarService extends MediaBrowserService {
     }
     /** the HUD that isn't on, if this Pi has it */
     private void other(List<MediaItem> l, HudClient c) {
-        if (c.plain && !c.huds.isEmpty()) l.add(item(SWITCH + "rally", "Rally HUD", "Change to it", R.drawable.codriver, MediaItem.FLAG_PLAYABLE));
-        else if (c.huds.contains("\"id\":\"eva\",\"name\":\"Evangelion\",\"ready\":true")) l.add(item(SWITCH + "eva", "Evangelion HUD", "Change to it", R.drawable.tab_pages, MediaItem.FLAG_PLAYABLE));
+        if (c.plain && !c.huds.isEmpty()) l.add(button(taps.list(), SWITCH + "rally", "Rally HUD", "Change to it", R.drawable.codriver));
+        else if (c.huds.contains("\"id\":\"eva\",\"name\":\"Evangelion\",\"ready\":true")) l.add(button(taps.list(), SWITCH + "eva", "Evangelion HUD", "Change to it", R.drawable.tab_pages));
+    }
+    /** style: how the list inside it looks, GRID for big buttons */
+    private MediaItem item(String id, String title, String sub, int icon, int flag, int style) {
+        Bundle b = new Bundle(); b.putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", style); b.putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", GRID);
+        return new MediaItem(new MediaDescription.Builder().setMediaId(id).setTitle(title).setSubtitle(sub).setIconUri(uri(icon)).setExtras(b).build(), flag);
     }
     private MediaItem item(String id, String title, String sub, int icon, int flag) {
         return new MediaItem(new MediaDescription.Builder().setMediaId(id).setTitle(title).setSubtitle(sub).setIconUri(uri(icon)).build(), flag);
@@ -130,13 +160,14 @@ public class CarService extends MediaBrowserService {
 
     /* ---------- doing it ---------- */
     private void choose(final String id) {
+        final Hud.Done then = after();
         hud.tap(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException {
             if (id.startsWith(SWITCH)) c.setHud(o, id.substring(SWITCH.length()));
             else if (VOICE.equals(id)) c.setVoice(o, !c.voice);
             else if (HEAR.equals(id)) c.hearVoice(o);
             else if (TIMER.equals(id)) c.resetTimer(o);
             else c.setPage(o, id);
-        } }, after());
+        } }, new Hud.Done() { @Override public void done(boolean ok) { failed = ok ? null : id; for (String open : taps.open()) notifyChildrenChanged(open); then.done(ok); } });
     }
     private void refresh() { hud.run(new Hud.Job() { @Override public void run(HudClient c, HudClient.Opener o) throws IOException { c.refresh(o); } }, after()); }
 
@@ -146,6 +177,7 @@ public class CarService extends MediaBrowserService {
         return new Hud.Done() { @Override public void done(boolean ok) {
             ui.removeCallbacks(idle);
             if (ok) { idle(); notifyChildrenChanged(TAB_PAGES); notifyChildrenChanged(TAB_MORE); }
+            else if (!taps.peeks) { idle(); notifyChildrenChanged(TAB_PAGES); notifyChildrenChanged(TAB_MORE); }      // the list itself says it (touched)
             else { state(PlaybackState.STATE_ERROR, "Can't reach the HUD. Is the Pi on, and paired with this phone?"); ui.postDelayed(idle, 5000); }
         } };
     }

@@ -1,5 +1,8 @@
 # Changelog
 
+## RallyHUD 1.24.1, app 8.5
+- Android Auto: choosing a page no longer opens the player with "Getting your selection". The page list opens again with the new page marked, so you can choose the next one from there. The same goes for the buttons under Controls. If the HUD doesn't answer, the list says so and offers to try again.
+
 ## RallyHUD 1.24.0
 - **Engine warnings on every page of both HUDs** (`server/warnings.js`), the most urgent one at a time. Red along the bottom: do something now. Yellow in the corner: about to go wrong, or worth knowing. Blue in the corner (rally HUD): still warming up.
 - Cold oil: yellow from 3,000 rpm, red from 3,500 or on boost, until the oil is at 75 °C. The lights along the top fill up towards 3,500 instead of the redline until then. If the car doesn't tell its oil temperature, the coolant's counts, plus 5 minutes.
